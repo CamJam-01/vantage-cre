@@ -91,17 +91,17 @@ export function looksLikeWrongDelimiter(headers: string[]): boolean {
   return headers.length === 1 && /[;\t]/.test(headers[0]);
 }
 
-export function headersMatchExactly(headers: string[], pathId: SalesPathId = 'land'): boolean {
-  const csvHeaders = costarHeaders(pathId);
-  if (headers.length !== csvHeaders.length) return false;
-  return headers.every((h, i) => h.trim().toLowerCase() === csvHeaders[i].toLowerCase());
-}
-
-/** Import only accepts the template header row. Extra or renamed columns are
- * rejected rather than mapped or turned into new database fields. */
+/** Each template binds the legacy header to Clear Height at that path's
+ * canonical position, which is also the position row validation reads. */
 export function csvHeaderError(headers: string[], pathId: SalesPathId = 'land'): string | undefined {
-  if (headersMatchExactly(headers, pathId)) return undefined;
-  return `CSV headers must match the import template exactly (${costarHeaders(pathId).length} columns).`;
+  const expected = costarHeaders(pathId);
+  if (headers.length === expected.length && headers.every((header, index) => {
+    const actual = header.trim().toLowerCase();
+    const canonical = expected[index].toLowerCase();
+    return actual === canonical || (canonical === 'clear height' && actual === 'ceiling height');
+  })) return undefined;
+
+  return `CSV headers must match the import template (${expected.length} columns). The Clear Height column also accepts “Ceiling Height”.`;
 }
 
 export type ImportRowResult =

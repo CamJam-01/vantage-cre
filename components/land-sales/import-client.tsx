@@ -90,7 +90,7 @@ export function ImportLandSalesClient({ path }: { path: SalesPath }) {
           Import {path.label} CSV
         </h1>
         <p style={{ fontSize: 14, color: 'var(--color-neutral-700)', margin: '0 0 var(--space-2)' }}>
-          Use the template headers exactly. Table columns can only be added in Supabase, not from this import.
+          Use the template headers in order. The Clear Height column also accepts “Ceiling Height”.
         </p>
         <button
           type="button"

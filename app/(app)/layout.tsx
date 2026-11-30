@@ -1,3 +1,4 @@
+import { redirect } from 'next/navigation';
 import { NavHeader } from '@/components/ui/nav-header';
 import { ChatWidget } from '@/components/chat/chat-widget';
 import { FeedbackNamePrefill } from '@/components/feedback/feedback-name-prefill';
@@ -10,9 +11,11 @@ import { signOutAction } from '@/app/(app)/land-sales/actions';
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const supabase = await createClient();
   const profile = await getCurrentUserProfile(supabase);
+  if (!profile) redirect('/login?account=unavailable');
+
   // The widget itself is site-wide (root layout); only the name it starts with
   // needs a session, and this is the layout that already has the profile.
-  const submitterName = profile ? feedbackSubmitterName(profile) : null;
+  const submitterName = feedbackSubmitterName(profile);
 
   if (profile?.is_suspended) {
     return (

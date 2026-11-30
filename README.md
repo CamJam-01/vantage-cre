@@ -320,8 +320,8 @@ Seven capabilities. A change either extends one of these or is out of scope.
    records continuously across template changes.
 
 7. **Get records in.** Two paths, both Editor-level:
-   - **Bulk import** of a provider-format CSV, whose header row must match the
-     template exactly (§6.1).
+   - **Bulk import** of a provider-format CSV using the selected path's header
+     sequence, including the legacy height label (§6.1).
    - **Manual entry** of a single record through a form driven by the same
      arrangement as the detail screen. Fields the Admin has hidden are simply
      not offered; their columns still exist and stay untouched.
@@ -349,6 +349,7 @@ log · user profiles with avatars · an embedded third-party feedback widget ·
 a floating **chat widget** placeholder (badge + panel; no live AI yet) ·
 **record images per comp** (UI + Print embed; excluded from CSV) ·
 path-specific CoStar CSV sequences (278 positions for Land, 279 for Improved) ·
+legacy `Ceiling Height` header support for both sales CSV imports ·
 **Comments** as the app label and merge tag for provider Transaction Notes ·
 app-only **Verified By** text with active username suggestions and a merge tag.
 
@@ -440,9 +441,11 @@ These are the invariants. Breaking one is a defect even if every test passes.
 The selected path's header row (Appendix A for Land, Appendix B for Improved)
 defines its CSV sequence, including repeated positions. The stored record
 mirrors the distinct names verbatim. Both paths share those names and types.
-Import accepts that header row and no other — a renamed, reordered,
-added, or missing column is a rejected file, never a guessed mapping. Export
-reproduces that header row exactly, in full, every time.
+Import requires the selected path's header sequence. Both paths accept
+`Ceiling Height` in the `Clear Height` position in their respective templates,
+and import its values into `Clear Height`. Any other rename, reorder, addition,
+or omission is rejected.
+Export always emits the complete canonical header row, including `Clear Height`.
 
 The point is **lossless round-tripping**: a file exported from here must be
 re-importable here, and provider data must survive the trip unchanged. When adding a

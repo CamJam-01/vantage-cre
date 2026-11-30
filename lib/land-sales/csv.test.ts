@@ -1,13 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { COSTAR_HEADER_ROW, COSTAR_HEADERS } from './costar-fields.ts';
+import { COSTAR_HEADER_ROW, COSTAR_HEADERS, costarHeaders, SALE_DATE_RAW_COLUMN } from './costar-fields.ts';
 import {
   csvHeaderError, importLandSaleRow, makeCsv, makeCsvTemplate,
   parseCsv, recordKey, RECORD_KEY_COLUMNS, splitFreshAndDuplicates, validateDataRows,
 } from './csv.ts';
-import { SALE_DATE_RAW_COLUMN } from './costar-fields.ts';
 import type { LandSale } from './schema.ts';
-import { projectVisibleLandSale } from './db.ts';
+import { landSaleFromRow, projectVisibleLandSale } from './db.ts';
 
 function blankCostarRow(): string[] {
   return COSTAR_HEADERS.map(() => '');
@@ -48,6 +47,14 @@ describe('csvHeaderError', () => {
     assert.equal(typeof error, 'string');
     assert.match(error as string, /template/i);
     assert.doesNotMatch(error as string, /map|custom field|new field/i);
+  });
+
+  it('rejects Ceiling Height in place of any other column', () => {
+    for (const pathId of ['land', 'improved'] as const) {
+      const headers = [...costarHeaders(pathId)];
+      headers[headers.indexOf('Column Spacing')] = 'Ceiling Height';
+      assert.ok(csvHeaderError(headers, pathId));
+    }
   });
 });
 
@@ -251,4 +258,33 @@ describe('makeCsv', () => {
     assert.equal(imported.Zoning, 'RA');
     assert.equal(imported['Property Address'], '9 Hidden St');
   });
+
+  for (const pathId of ['land', 'improved'] as const) {
+    it(`imports the ${pathId} legacy height label and re-imports the canonical export`, () => {
+      const canonical = costarHeaders(pathId);
+      const legacy = canonical.map(header => header === 'Clear Height' ? '  CEILING HEIGHT  ' : header);
+      const values = canonical.map(header => {
+        if (header === 'Clear Height') return '18 ft 6 in';
+        if (header === 'Column Spacing') return '30 ft';
+        return '';
+      });
+      const [headers, ...data] = parseCsv(`${legacy.join(',')}\r\n${values.join(',')}`);
+      assert.equal(csvHeaderError(headers, pathId), undefined);
+
+      const [validated] = validateDataRows(data, pathId);
+      assert.ok(validated.ok);
+      const stored = importLandSaleRow(validated);
+      assert.equal(stored['Clear Height'], '18 ft 6 in');
+      assert.equal(stored['Column Spacing'], '30 ft');
+      assert.equal(Object.hasOwn(stored, 'Ceiling Height'), false);
+
+      const csv = makeCsv([landSaleFromRow({ id: '1', ...stored })], pathId);
+      const [exportedHeaders, ...exportedData] = parseCsv(csv);
+      assert.deepEqual(exportedHeaders, canonical);
+      assert.equal(csvHeaderError(exportedHeaders, pathId), undefined);
+      const [reimported] = validateDataRows(exportedData, pathId);
+      assert.ok(reimported.ok);
+      assert.equal(importLandSaleRow(reimported)['Clear Height'], '18 ft 6 in');
+    });
+  }
 });
