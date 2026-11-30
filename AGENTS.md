@@ -107,7 +107,7 @@ Also:
 
 ### 2.6 `proxy.ts` is an optimistic gate only
 
-The root proxy redirects unauthenticated requests to `/login` and signed-in users away from the auth screens. That is *all* it may do. Per the Next docs, Proxy "should not be used as a full session management or authorization solution" — it runs on every route including prefetches, so it must not query the database or make role decisions. Role enforcement happens at the point of execution (§2.5).
+The root proxy redirects unauthenticated requests to `/login` and signed-in users away from signup. The login page checks for an app profile before redirecting to `/search`, so an Auth session with a missing profile can still reach sign-in. The app layout and both sales search sheets redirect missing profiles to sign-in, and the sheets check the profile before reading settings or suggestions. Per the Next docs, Proxy "should not be used as a full session management or authorization solution" — it runs on every route including prefetches, so it must not query the database or make role decisions. Role enforcement happens at the point of execution (§2.5).
 
 ### 2.7 The URL is the search state container
 
@@ -162,7 +162,7 @@ Validation runs identically client-side (immediate feedback) and server-side (th
 
 ### 3.3 The round trip is the contract
 
-Import accepts the selected path's exact template header row and nothing else — no fuzzy matching, no column remapping, no auto-created fields. Export emits `costarHeaderRow(path.id)` verbatim.
+Import checks every header in its canonical position. Both paths accept `Ceiling Height` in their respective `Clear Height` position. Row validation uses the canonical `Clear Height` key at that position. Export emits `costarHeaderRow(path.id)` verbatim.
 
 **Any change touching import, export, the catalog, or the schema must be tested in both directions**: a file exported from here re-imports here, and provider data survives unchanged. App-only Verified By is intentionally absent from that round trip. This is README §6.1 and it is the system's central constraint.
 

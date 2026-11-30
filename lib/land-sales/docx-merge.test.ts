@@ -47,7 +47,13 @@ async function buildTemplate(): Promise<Uint8Array> {
   return zip.generateAsync({ type: 'uint8array' });
 }
 
-async function buildRoutedTemplate(label: string, styles = '<w:style w:type="paragraph" w:styleId="Shared"/>'): Promise<Uint8Array> {
+async function buildRoutedTemplate(
+  label: string,
+  {
+    styles = '<w:style w:type="paragraph" w:styleId="Shared"/>',
+    fonts = '<w:font w:name="BatangChe"><w:charset w:val="81"/></w:font>',
+  } = {},
+): Promise<Uint8Array> {
   const zip = new JSZip();
   zip.file('[Content_Types].xml', CONTENT_TYPES);
   zip.file('_rels/.rels', RELS);
@@ -57,6 +63,7 @@ async function buildRoutedTemplate(label: string, styles = '<w:style w:type="par
 <w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr>
 </w:body></w:document>`);
   zip.file('word/styles.xml', `<?xml version="1.0"?><w:styles ${W}>${styles}</w:styles>`);
+  zip.file('word/fontTable.xml', `<w:fonts ${W}>${fonts}</w:fonts>`);
   return zip.generateAsync({ type: 'uint8array' });
 }
 
@@ -182,30 +189,43 @@ describe('mergeDocx', () => {
 });
 
 describe('mergeRoutedDocx', () => {
-  it('switches template bodies per record while preserving record order and sequence', async () => {
-    const sales = await buildRoutedTemplate('Sale');
-    const listings = await buildRoutedTemplate('Listing');
-    const bytes = await mergeRoutedDocx(sales, [
-      { templateBytes: sales, values: mergeValuesForRecord({ 'Property Name': 'Riverbend' }, 1) },
-      { templateBytes: listings, values: mergeValuesForRecord({ 'Property Name': 'Kestrel' }, 2) },
-      { templateBytes: sales, values: mergeValuesForRecord({ 'Property Name': 'Cedar' }, 3) },
+  it('switches template bodies in selection order when only font classification metadata differs', async () => {
+    const fonts = '<w:font w:name="BatangChe"><w:panose1 w:val="02030609000101010101"/><w:charset w:val="81"/></w:font>';
+    const commercial = await buildRoutedTemplate('Commercial');
+    const apartments = await buildRoutedTemplate('Apartments', { fonts });
+    const industrial = await buildRoutedTemplate('Industrial', { fonts });
+    const bytes = await mergeRoutedDocx(commercial, [
+      { templateBytes: commercial, values: mergeValuesForRecord({ 'Property Name': 'Riverbend' }, 1) },
+      { templateBytes: apartments, values: mergeValuesForRecord({ 'Property Name': 'Kestrel' }, 2) },
+      { templateBytes: industrial, values: mergeValuesForRecord({ 'Property Name': 'Cedar' }, 3) },
     ]);
     const zip = await JSZip.loadAsync(bytes);
     const text = (await zip.file('word/document.xml')!.async('string')).replace(/<[^>]+>/g, '');
 
-    assert.match(text, /Sale 1: Riverbend/);
-    assert.match(text, /Listing 2: Kestrel/);
-    assert.match(text, /Sale 3: Cedar/);
-    assert.equal(text.indexOf('Riverbend') < text.indexOf('Kestrel'), true);
-    assert.equal(text.indexOf('Kestrel') < text.indexOf('Cedar'), true);
+    assert.match(text, /Commercial 1: Riverbend[\s\S]*Apartments 2: Kestrel[\s\S]*Industrial 3: Cedar/);
+    const defaultZip = await JSZip.loadAsync(commercial);
+    assert.equal(
+      await zip.file('word/fontTable.xml')!.async('string'),
+      await defaultZip.file('word/fontTable.xml')!.async('string'),
+    );
+  });
+
+  it('rejects a different font definition even when a classification entry differs', async () => {
+    const sales = await buildRoutedTemplate('Sale');
+    const incompatible = await buildRoutedTemplate('Listing', {
+      fonts: '<w:font w:name="Calibri"><w:panose1 w:val="02030609000101010101"/><w:charset w:val="81"/></w:font>',
+    });
+    await assert.rejects(
+      () => mergeRoutedDocx(sales, [{ templateBytes: incompatible, values: {} }]),
+      /must share Word styles/,
+    );
   });
 
   it('rejects alternate templates whose shared Word styles differ', async () => {
     const sales = await buildRoutedTemplate('Sale');
-    const incompatible = await buildRoutedTemplate(
-      'Listing',
-      '<w:style w:type="paragraph" w:styleId="Different"/>',
-    );
+    const incompatible = await buildRoutedTemplate('Listing', {
+      styles: '<w:style w:type="paragraph" w:styleId="Different"/>',
+    });
     await assert.rejects(
       () => mergeRoutedDocx(sales, [{ templateBytes: incompatible, values: {} }]),
       /must share Word styles/,

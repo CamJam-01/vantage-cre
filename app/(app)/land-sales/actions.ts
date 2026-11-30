@@ -493,9 +493,8 @@ export type ImportOutcome = {
 };
 
 /** Re-parses the raw CSV text server-side (never trusts the client parse).
- * Headers must match the import template exactly — extra or renamed columns
- * are rejected rather than mapped or stored as new fields. Duplicates halt
- * the import until the caller explicitly chooses to import the rest. */
+ * The shared header check also accepts the legacy height label.
+ * Duplicates halt the import until the caller chooses to import the rest. */
 export async function importLandSales(
   pathId: SalesPathId,
   csvText: string,

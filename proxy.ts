@@ -26,7 +26,7 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith('/auth/');
 
   if (!publicRoute && !user) return NextResponse.redirect(new URL('/login', request.url));
-  if ((pathname === '/login' || pathname === '/signup') && user) {
+  if (pathname === '/signup' && user) {
     return NextResponse.redirect(new URL('/search', request.url));
   }
   return response;

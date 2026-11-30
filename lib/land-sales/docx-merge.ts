@@ -20,11 +20,13 @@ const DOCUMENT_PART = 'word/document.xml';
  * They are filled from the first selected record. */
 const HEADER_FOOTER_PATTERN = /^word\/(header|footer)\d*\.xml$/;
 
+const FONT_TABLE_PART = 'word/fontTable.xml';
+const FONT_CLASSIFICATION_PATTERN = /\s*<w:panose1\s+w:val=(["'])[0-9a-fA-F]{20}\1\s*\/>/g;
 const SHARED_WORD_PARTS = [
   'word/styles.xml',
   'word/numbering.xml',
   'word/theme/theme1.xml',
-  'word/fontTable.xml',
+  FONT_TABLE_PART,
 ] as const;
 
 const DOCUMENT_RELS_PART = 'word/_rels/document.xml.rels';
@@ -74,6 +76,16 @@ async function samePart(left: JSZip, right: JSZip, path: string): Promise<boolea
   const leftFile = left.file(path);
   const rightFile = right.file(path);
   if (!leftFile || !rightFile) return leftFile === rightFile;
+  if (path === FONT_TABLE_PART) {
+    // Word can add font-substitution hints when saving a copy. The merged
+    // document keeps the default template's font table intact.
+    const [leftFonts, rightFonts] = await Promise.all([
+      leftFile.async('string'),
+      rightFile.async('string'),
+    ]);
+    return leftFonts.replace(FONT_CLASSIFICATION_PATTERN, '')
+      === rightFonts.replace(FONT_CLASSIFICATION_PATTERN, '');
+  }
   const [leftBytes, rightBytes] = await Promise.all([
     leftFile.async('uint8array'),
     rightFile.async('uint8array'),
