@@ -19,7 +19,7 @@ import {
   toInputString,
   type LandSale,
 } from '@/lib/land-sales/schema';
-import { VERIFIED_BY_COLUMN } from '@/lib/land-sales/app-fields';
+import { appColumnType, appOnlyField, fieldLabel, VERIFIED_BY_COLUMN } from '@/lib/land-sales/app-fields';
 import { SearchSuggestCombobox } from '@/components/ui/search-suggest-combobox';
 import { resultColumns } from '@/lib/land-sales/result-columns';
 import {
@@ -28,7 +28,6 @@ import {
   visibleField,
   type FieldDivider,
 } from '@/lib/land-sales/field-visibility';
-import { costarColumnType } from '@/lib/land-sales/costar-column-types';
 import { formatCatalogValue } from '@/lib/land-sales/format';
 import type { SalesPath, SalesPathId } from '@/lib/land-sales/sales-path';
 import { RecordImageField } from '@/components/land-sales/record-image-field';
@@ -323,7 +322,7 @@ function FieldControl({
   usernameSuggestions: string[];
 }) {
   const id = fieldInputId(header);
-  const kind = costarColumnType(header);
+  const kind = appColumnType(header);
   const flagged = header === 'Sale Date' ? flaggedSaleDateRaw(record) : undefined;
   const displayValue = flagged
     ?? (() => {
@@ -369,10 +368,10 @@ function FieldControl({
       name={header}
       type="text"
       className="input"
-      defaultValue={displayValue}
+      defaultValue={kind === 'number' && appOnlyField(header) ? String(record.columns[header] ?? '') : displayValue}
       inputMode={kind === 'number' ? 'decimal' : undefined}
       placeholder={kind === 'date' ? 'MM/DD/YYYY' : undefined}
-      aria-label={kind === 'date' ? `${header} (MM/DD/YYYY)` : undefined}
+      aria-label={kind === 'date' ? `${fieldLabel(header)} (MM/DD/YYYY)` : undefined}
     />
   );
 }

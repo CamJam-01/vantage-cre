@@ -1,4 +1,4 @@
-import { appFieldNames } from './app-fields.ts';
+import { APP_ONLY_FIELD_NAMES, appFieldNames } from './app-fields.ts';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -41,7 +41,7 @@ describe('Improved CoStar sequence', () => {
     const columns = resultColumns({ pathId: 'improved' });
     assert.deepEqual(columns.map(column => column.key), appFieldNames('improved'));
     assert.equal(columns[4].key, 'Building SF');
-    assert.equal(columns.length, 278);
+    assert.equal(columns.length, 277 + APP_ONLY_FIELD_NAMES.length);
     assert.equal(columns.filter(column => column.key === 'Average Rental Rate Per kW').length, 1);
     assert.equal(orderColumns(columns, ['Sale Date', 'Property Name'])[0].key, 'Sale Date');
   });

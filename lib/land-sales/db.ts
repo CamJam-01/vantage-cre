@@ -1,4 +1,4 @@
-import { appFieldNames, VERIFIED_BY_COLUMN } from './app-fields';
+import { appFieldNames, appOnlyField } from './app-fields';
 import {
   costarFields,
   RECORD_IMAGES_COLUMN,
@@ -53,7 +53,7 @@ export function projectVisibleLandSale(record: LandSale, visible: ReadonlySet<st
 export function landSaleToRow(input: LandSaleInput): Record<string, unknown> {
   const columns: Record<string, unknown> = {};
   for (const name of appFieldNames()) {
-    if (name === VERIFIED_BY_COLUMN && !Object.hasOwn(input.columns, name)) continue;
+    if (appOnlyField(name) && !Object.hasOwn(input.columns, name)) continue;
     columns[name] = input.columns[name] ?? null;
   }
   columns[SALE_DATE_RAW_COLUMN] = input.saleDateRaw ?? null;

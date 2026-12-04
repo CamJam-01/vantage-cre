@@ -1,9 +1,8 @@
-import { appFieldNames, fieldLabel, VERIFIED_BY_COLUMN } from './app-fields';
-import { costarColumnType, type CostarColumnType } from './costar-column-types';
+import { appColumnType, appFieldNames, appOnlyField, fieldLabel } from './app-fields';
+import type { CostarColumnType } from './costar-column-types';
 import { formatCatalogValue } from './format';
 
-/** Tags derive from app labels: Comments replaces the provider name, and
- * Verified By joins the catalog-derived tags without entering the CSV catalog. */
+/** Tags derive from app labels for both provider fields and stored annotations. */
 export function mergeTagName(header: string): string {
   return fieldLabel(header).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
 }
@@ -66,8 +65,8 @@ export function mergeTagCatalog(): MergeTagDescriptor[] {
     name: mergeTagName(header),
     header: fieldLabel(header),
     column: header,
-    source: header === VERIFIED_BY_COLUMN ? 'app' : 'catalog',
-    type: costarColumnType(header),
+    source: appOnlyField(header) ? 'app' : 'catalog',
+    type: appColumnType(header),
   }));
   return [COMP_NUMBER_MERGE_TAG, RECORD_IMAGE_MERGE_TAG, ...catalogTags];
 }

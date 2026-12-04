@@ -7,8 +7,8 @@
  *
  * The live database is checked out-of-band, since a unit test has no
  * credentials. Run this and expect the same set of 277 catalog names plus
- * the documented carve-outs (`id`, `_sale_date_raw`, `_record_images`),
- * and nothing else, on both sales tables:
+ * the system and app-only carve-outs documented in README §3A on both sales
+ * tables:
  *
  *   select json_agg(column_name order by ordinal_position)
  *   from information_schema.columns

@@ -1,4 +1,4 @@
-import { costarColumnType } from './costar-column-types';
+import { appColumnType } from './app-fields';
 import {
   appliedToDraft,
   emptyDraftFilter,
@@ -398,7 +398,7 @@ export function filtersFromSearchSheet(fieldFilters: FieldFilter[]): LandSaleFil
 }
 
 export function searchControlHint(column: string): string {
-  const kind = costarColumnType(column);
+  const kind = appColumnType(column);
   switch (kind) {
     case 'text':
       return 'Contains';

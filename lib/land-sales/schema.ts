@@ -1,4 +1,4 @@
-import { appFieldNames, VERIFIED_BY_COLUMN } from './app-fields';
+import { APP_ONLY_FIELD_NAMES, appColumnType, appFieldNames, appOnlyField } from './app-fields';
 import {
   costarColumnNames,
   RECORD_IMAGE_CAPTION_COLUMN,
@@ -6,7 +6,6 @@ import {
   RECORD_IMAGES_COLUMN,
   SALE_DATE_RAW_COLUMN,
 } from './costar-fields';
-import { costarColumnType, type CostarColumnType } from './costar-column-types';
 import { parseFlexibleDate } from './dates';
 import {
   parseRecordImageCaptionUpdates,
@@ -44,22 +43,28 @@ function asIsoDate(value: unknown): string | null {
   return parseFlexibleDate(text);
 }
 
-/** Per-column coercion driven by `costarColumnType`. Forgiving: an unparseable
+/** Per-column coercion driven by the field's type. An unparseable
  * value becomes null rather than an error, so ingest captures the row. */
 export function coerceColumnValue(header: string, value: unknown): unknown {
   if (value == null) return null;
   if (typeof value === 'string' && value.trim() === '') return null;
 
-  const kind: CostarColumnType = costarColumnType(header);
+  const kind = appColumnType(header);
+  const appField = appOnlyField(header);
   switch (kind) {
     case 'text':
       return String(value).trim() || null;
     case 'number': {
-      const n = typeof value === 'number' ? value : Number(String(value).replace(/[$,\s]/g, ''));
-      return Number.isFinite(n) ? n : null;
+      let text = String(value).replace(/[$,\s]/g, '');
+      if (appField?.format === 'percent') text = text.replace(/%$/, '');
+      const n = typeof value === 'number' ? value : Number(text);
+      if (!Number.isFinite(n) || (appField && !text)) return null;
+      if (appField?.storageType === 'integer' && (!Number.isInteger(n) || n < 0 || n > 2_147_483_647)) return null;
+      if (appField?.format === 'percent' && (n < 0 || n > 100)) return null;
+      return n;
     }
     case 'date':
-      return asIsoDate(value);
+      return appField ? parseFlexibleDate(String(value)) : asIsoDate(value);
     case 'boolean': {
       if (typeof value === 'boolean') return value;
       const s = String(value).trim().toLowerCase();
@@ -116,8 +121,8 @@ export function columnsFromFormData(formData: FormData, hidden: ReadonlySet<stri
     if (typeof value === 'string') raw[header] = value;
   }
   const { input } = coerceLandSaleInput(raw);
-  if (Object.hasOwn(raw, VERIFIED_BY_COLUMN)) {
-    input.columns[VERIFIED_BY_COLUMN] = coerceColumnValue(VERIFIED_BY_COLUMN, raw[VERIFIED_BY_COLUMN]);
+  for (const header of APP_ONLY_FIELD_NAMES) {
+    if (Object.hasOwn(raw, header)) input.columns[header] = coerceColumnValue(header, raw[header]);
   }
   // coerce fills every catalog column; drop hidden keys so they are absent,
   // not null — merge/create must not treat them as submitted values.

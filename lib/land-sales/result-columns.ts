@@ -1,6 +1,5 @@
 import type { SalesPathId } from './sales-path';
-import { appFieldNames, fieldLabel } from './app-fields';
-import { costarColumnType } from './costar-column-types';
+import { appColumnType, appFieldNames, fieldLabel } from './app-fields';
 import type { LandSale } from './schema';
 
 /** Stored keys remain stable while labels follow the approved app vocabulary. */
@@ -20,7 +19,7 @@ export function resultColumns(options: ResultColumnsOptions = {}): ResultColumn[
 export function resultSortValue(record: LandSale, column: ResultColumn): string | number | null {
   const value = record.columns[column.key];
   if (value == null || value === '') return null;
-  const kind = costarColumnType(column.key);
+  const kind = appColumnType(column.key);
   switch (kind) {
     case 'number':
       return typeof value === 'number' ? value : Number(value);

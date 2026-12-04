@@ -1,4 +1,4 @@
-import { costarColumnType } from './costar-column-types';
+import { appColumnType, appOnlyField } from './app-fields';
 
 const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 const currencyTwoDecimals = new Intl.NumberFormat('en-US', {
@@ -38,13 +38,6 @@ const PRECISE_CURRENCY_COLUMNS = new Set([
 function isPricePerSfColumn(header: string): boolean {
   return /Price Per SF/i.test(header);
 }
-
-/** Quantities shown with thousands separators (no forced decimals). */
-const GROUPED_NUMBER_COLUMNS = new Set([
-  'Land Area SF',
-  'Land SF Gross',
-  'Land SF Net',
-]);
 
 export function formatCurrency(value: number | null | undefined): string {
   return value == null ? '—' : currency.format(value);
@@ -98,21 +91,22 @@ export function formatCatalogValue(header: string, value: unknown): string {
   if (value == null || value === '') return '—';
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   const text = String(value);
-  if (/^\d{4}-\d{2}-\d{2}/.test(text) && costarColumnType(header) === 'date') {
+  if (/^\d{4}-\d{2}-\d{2}/.test(text) && appColumnType(header) === 'date') {
     return formatDate(text);
   }
   if (header.includes('Phone')) return formatPhoneNumber(text);
   // These fields may be numeric in Postgres, but their digits identify or label
   // something rather than count it, so grouping would misrepresent them.
   if (IDENTIFIER_COLUMNS.has(header)) return text;
-  if (PRECISE_CURRENCY_COLUMNS.has(header)) return formatPreciseCurrency(text);
+  const field = appOnlyField(header);
+  if (PRECISE_CURRENCY_COLUMNS.has(header) || field?.format === 'currency') return formatPreciseCurrency(text);
   if (typeof value === 'number' || /^-?\d+(\.\d+)?$/.test(text)) {
     const n = typeof value === 'number' ? value : Number(text);
     if (!Number.isFinite(n)) return text;
     if (isPricePerSfColumn(header)) return currencyTwoDecimals.format(n);
     if (header === 'Land Area AC') return acres.format(n);
     if (WHOLE_DOLLAR_COLUMNS.has(header) || isMoneyColumn(header)) return formatCurrency(n);
-    if (GROUPED_NUMBER_COLUMNS.has(header)) return formatNumber(n);
+    if (field?.format === 'percent') return `${formatNumber(n)}%`;
     return formatNumber(n);
   }
   return text;

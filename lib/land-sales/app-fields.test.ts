@@ -1,12 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { appFieldNames, COMMENTS_COLUMN, VERIFIED_BY_COLUMN } from './app-fields.ts';
+import { readFileSync } from 'node:fs';
+import { APP_ONLY_FIELD_NAMES, appFieldNames, appOnlyField, COMMENTS_COLUMN, VERIFIED_BY_COLUMN } from './app-fields.ts';
 import { resultColumns } from './result-columns.ts';
 import { fieldDisplayRows, orderColumns } from './field-visibility.ts';
+import { emptyDraftFilter } from './field-filters.ts';
 import { columnsFromFormData } from './schema.ts';
 import { landSaleFromRow, landSaleToRow } from './db.ts';
 import { mergeVisibleUpdate, sanitizeVisibleCreate } from './visible-record-input.ts';
-import { csvHeaderError, makeCsv, parseCsv, validateDataRows } from './csv.ts';
+import { csvHeaderError, importLandSaleRow, makeCsv, makeCsvTemplate, parseCsv, validateDataRows } from './csv.ts';
 import { costarHeaderRow } from './costar-fields.ts';
 import { mergeTagCatalog, mergeValuesFromColumns } from './merge-tags.ts';
 import { replaceMergeTags } from './docx-xml.ts';
@@ -29,25 +31,86 @@ describe('approved app fields', () => {
       assert.equal(fieldDisplayRows(columns, explicit).filter(row => row.id === VERIFIED_BY_COLUMN).length, 1);
     });
 
-    it(`${pathId}: round-trips Comments in the exact CSV contract and excludes Verified By`, () => {
-      const record = landSaleFromRow({ id: 'record', [COMMENTS_COLUMN]: 'Verified, with owner', [VERIFIED_BY_COLUMN]: 'Historical username' });
+    it(`${pathId}: round-trips Comments in the exact CSV contract and excludes app-only fields`, () => {
+      const annotations = Object.fromEntries(APP_ONLY_FIELD_NAMES.map(key => [key, 'app-only sentinel']));
+      const record = landSaleFromRow({ id: 'record', [COMMENTS_COLUMN]: 'Verified, with owner', ...annotations });
       assert.ok(record);
       const csv = makeCsv([record], pathId);
       const [headers, row] = parseCsv(csv);
       assert.equal(headers.join(','), costarHeaderRow(pathId));
       assert.equal(headers.includes('Comments'), false);
-      assert.equal(headers.includes('Verified By'), false);
-      assert.equal(headers.includes(VERIFIED_BY_COLUMN), false);
-      assert.equal(csv.includes('Historical username'), false);
+      assert.equal(parseCsv(makeCsvTemplate(pathId))[0].join(','), costarHeaderRow(pathId));
+      assert.equal(csv.includes('app-only sentinel'), false);
       assert.equal(csvHeaderError(headers, pathId), undefined);
       const [imported] = validateDataRows([row], pathId);
       assert.ok(imported.ok);
       assert.equal(imported.data.columns[COMMENTS_COLUMN], record.columns[COMMENTS_COLUMN]);
-      assert.equal(Object.hasOwn(imported.data.columns, VERIFIED_BY_COLUMN), false);
-      assert.equal(Object.hasOwn(landSaleToRow(imported.data), VERIFIED_BY_COLUMN), false);
+      const payload = importLandSaleRow(imported);
+      for (const key of APP_ONLY_FIELD_NAMES) {
+        assert.equal(Object.hasOwn(payload, key), false, key);
+      }
       assert.equal(makeCsv([{ id: 'reimported', ...imported.data }], pathId), csv);
     });
   }
+
+  it('adds exactly 25 nullable fields with matching types to both sales tables', () => {
+    const sql = readFileSync(new URL('../../supabase/migrations/20261204151501_add_sales_app_fields.sql', import.meta.url), 'utf8');
+    assert.match(sql, /array\['land_sales', 'improved_sales'\]/);
+    const columns = [...sql.matchAll(/add column if not exists (\w+) (\w+)[ \t]*,?\s*$/gm)]
+      .map(([, name, type]) => [name, type]);
+    const manualFields = APP_ONLY_FIELD_NAMES.filter(key => key !== VERIFIED_BY_COLUMN);
+    assert.equal(manualFields.length, 25);
+    assert.deepEqual(columns, manualFields.map(name => [name, appOnlyField(name)?.storageType]));
+  });
+
+  it('stores, displays, and clears typed manual fields while preserving omitted and hidden values', () => {
+    const form = new FormData();
+    form.set('_unit_types', '  Studio, 1 Bedroom ');
+    form.set('_post_sale_adjustment', '-$12,500.75');
+    form.set('_conditioned_area_pct', '62.5%');
+    form.set('_number_of_buildings', '3');
+    form.set('_verification_date', '12/04/2026');
+    form.set('_listing_date', '2026-02-31');
+    form.set('_topography', 'Flat');
+    const hidden = new Set(['_topography']);
+    const submitted = columnsFromFormData(form, hidden);
+    const newRecord = landSaleToRow(sanitizeVisibleCreate(submitted, hidden));
+    assert.equal(newRecord._unit_types, 'Studio, 1 Bedroom');
+    assert.equal(newRecord._post_sale_adjustment, -12500.75);
+    assert.equal(newRecord._conditioned_area_pct, 62.5);
+    assert.equal(newRecord._number_of_buildings, 3);
+    assert.equal(newRecord._verification_date, '2026-12-04');
+    assert.equal(newRecord._listing_date, null);
+    assert.equal(Object.hasOwn(newRecord, '_topography'), false);
+
+    const existing = landSaleFromRow({ id: 'record', ...newRecord, _topography: 'Sloping', _access: 'Public road' });
+    assert.ok(existing);
+    form.set('_post_sale_adjustment', '');
+    const updated = landSaleToRow(mergeVisibleUpdate(existing, columnsFromFormData(form, hidden), hidden));
+    assert.equal(updated._post_sale_adjustment, null);
+    assert.equal(updated._topography, 'Sloping');
+    assert.equal(updated._access, 'Public road');
+    const tags = mergeValuesFromColumns(existing.columns);
+    assert.equal(tags.post_sale_adjustment, '-$12,500.75');
+    assert.equal(tags.conditioned_area, '62.5%');
+    assert.equal(tags.verification_date, '12/04/2026');
+  });
+
+  it('keeps the manual fields sortable and filters dates and amounts by type', () => {
+    assert.equal(emptyDraftFilter('_adjusted_sale_price').kind, 'number');
+    assert.equal(emptyDraftFilter('_contract_date').kind, 'date');
+    const params = new URLSearchParams([
+      ['ff', '_adjusted_sale_price|number|1000000:'],
+      ['ff', '_contract_date|date|2026-01-01:2026-12-31'],
+    ]);
+    const filters = decodeFilters(params);
+    assert.deepEqual(filters.fieldFilters, [
+      { column: '_adjusted_sale_price', kind: 'number', min: 1000000 },
+      { column: '_contract_date', kind: 'date', from: '2026-01-01', to: '2026-12-31' },
+    ]);
+    assert.deepEqual(decodeFilters(encodeFilters(filters)), filters);
+    assert.deepEqual(decodeSort('_adjusted_sale_price', 'asc'), { column: '_adjusted_sale_price', dir: 'asc' });
+  });
 
   it('persists custom text, permits clearing, and protects hidden values from crafted submissions', () => {
     const existing = landSaleFromRow({ id: 'record', [VERIFIED_BY_COLUMN]: 'Previous username' });

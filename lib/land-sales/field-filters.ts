@@ -1,4 +1,4 @@
-import { costarColumnType } from './costar-column-types';
+import { appColumnType } from './app-fields';
 import type { ResultColumn } from './result-columns';
 
 export type FieldFilter =
@@ -14,7 +14,7 @@ export type DraftFieldFilter =
   | { column: string; kind: 'boolean'; value: '' | 'true' | 'false' };
 
 export function emptyDraftFilter(column: string): DraftFieldFilter {
-  const kind = costarColumnType(column);
+  const kind = appColumnType(column);
   switch (kind) {
     case 'text':
       return { column, kind: 'text', contains: '' };

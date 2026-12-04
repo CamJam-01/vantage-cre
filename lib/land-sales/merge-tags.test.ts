@@ -1,4 +1,4 @@
-import { fieldLabel } from './app-fields.ts';
+import { appFieldNames, fieldLabel } from './app-fields.ts';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { costarColumnNames } from './costar-fields.ts';
@@ -49,7 +49,7 @@ describe('mergeTagCatalog', () => {
   it('gives every field and merge-only value a distinct tag', () => {
     const names = mergeTagCatalog().map(tag => tag.name);
     assert.equal(new Set(names).size, names.length);
-    assert.equal(names.length, costarColumnNames().length + 3);
+    assert.equal(names.length, appFieldNames().length + 2);
   });
 
   it('carries each column type from costarColumnType', () => {

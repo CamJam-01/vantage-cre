@@ -88,8 +88,9 @@ These terms have precise meanings here. Use them; do not invent synonyms.
 
 **Field**
 : One named attribute of a record. **Provider fields retain their CoStar header strings in storage and CSV.**
-  Two approved app exceptions apply: `Transaction Notes` is labeled **Comments**
-  throughout the app and uses `{{ comments }}`; **Verified By** is app-only text. The catalog
+  `Transaction Notes` is labeled **Comments** throughout the app and uses
+  `{{ comments }}`. App-only fields are optional sales annotations stored outside
+  the CoStar catalog. The provider catalog
   is *large* (277 distinct names; 278 Land positions and 279 Improved positions) because it is inherited
   wholesale from the provider's export format rather than designed here. Most
   fields are empty on most records. That is expected and must not be
@@ -179,7 +180,7 @@ Land (278 positions); Appendix B defines Improved (279 positions), copied from
 names and use the same Postgres types. The selected path's sequence governs its
 import template, import validation, export, and default display order. There
 are no changes to provider identifiers: Comments retains `Transaction Notes`
-in storage and CSV. The app-only `_verified_by` column is excluded from CSV.
+in storage and CSV. All app-only fields are excluded from CSV.
 
 The live `improved_sales` table already contains all 277 required fields. Its
 physical column order remains unchanged; CSV values bind by exact header name,
@@ -205,8 +206,7 @@ regardless of what any user can see.
 
 These things in the physical table are not catalog fields. All are documented
 here. **None may ever appear in the catalog, the import template, or the export
-file.** Record images and Verified By have app controls outside the provider
-contract:
+file.** Record images and app-only fields have controls outside the provider contract.
 
 | | What | Why |
 | --- | --- | --- |
@@ -215,6 +215,8 @@ contract:
 | `_sale_date_raw` | `text`, system store | Holds the original text of an unrecognized `Sale Date` so ingest can flag the row for review and export can re-emit it. Named to be self-evidently outside the catalog. |
 | `_record_images` | `jsonb`, array of `{ path, caption }` | Zero or more photos in the private `comp-images` bucket. Record UI only; Print embeds them via `{{ record_image }}`. Never CSV. |
 | `_verified_by` | nullable `text` | App-only **Verified By**; one optional text value. Active Editors/Admins may type custom text or choose an active profile username. The saved text survives profile changes. Available in Field Manager and as `{{ verified_by }}`, never CSV. |
+| `_record_image_path`, `_record_image_caption` | nullable `text` | Legacy single-photo values read for records created before the `_record_images` array. |
+| [Manual sales fields](#manual-sales-fields) | nullable text, numbers, or dates | App-only annotations on both sales tables. Field Manager and DOCX tags use their app labels. |
 
 **Verified By** starts visible immediately after Comments on both sales paths,
 including existing arrangements, unless an Admin has explicitly placed or hidden
@@ -224,11 +226,30 @@ A CSV round trip preserves provider data, not app-only annotations.
 
 Any future non-catalog storage column joins this table or it does not exist.
 
+### Manual sales fields
+
+Active Editors and Admins can enter and clear these optional fields on either
+sales table. They follow the existing record arrangement, which appends new
+fields that the Admin has yet to place. `Land SF Net` supplies net land area
+in square feet and `Corner` supplies corner status.
+
+| Storage type | Fields |
+| --- | --- |
+| `text` | `_unit_types`, `_property_rights`, `_topography`, `_access`, `_visibility`, `_available_utilities`, `_reason_for_adjustment` |
+| `numeric` | `_land_to_building_ratio`, `_post_sale_adjustment`, `_adjusted_sale_price`, `_average_size_sf_studio_units`, `_average_size_sf_1_bedroom_units`, `_average_size_sf_2_bedroom_units`, `_average_size_sf_3_bedroom_units`, `_asking_price_per_month_studio_units`, `_asking_price_per_month_1_bedroom_units`, `_asking_price_per_month_2_bedroom_units`, `_asking_price_per_month_3_bedroom_units`, `_net_building_area_sf`, `_conditioned_area_pct`, `_net_land_area_ac` |
+| `integer` | `_number_of_buildings` |
+| `date` | `_verification_date`, `_listing_date`, `_contract_date` |
+
+Post Sale Adjustment is a signed USD amount. Adjusted Sale Price and the four
+monthly asking prices are also entered as USD amounts. Conditioned Area uses
+a 0–100 scale. CSV import omits app-only fields and CSV export uses the provider
+sequence in Appendix A or B.
+
 ### Verified state
 
 The distinct field names and types in Appendices A/B, the code catalog, and the
 live `land_sales` / `improved_sales` tables agree: 277 catalog columns plus
-system carve-outs (`id`, `_sale_date_raw`, `_record_images`, `_verified_by`). The physical
+the documented system and app-only carve-outs. The physical
 database order remains unchanged. **Each appendix is the CSV contract; its code
 constant is the executable copy.** Tests must assert byte-identical header
 sequences and the shared field/type contract.
@@ -351,7 +372,8 @@ a floating **chat widget** placeholder (badge + panel; no live AI yet) ·
 path-specific CoStar CSV sequences (278 positions for Land, 279 for Improved) ·
 legacy `Ceiling Height` header support for both sales CSV imports ·
 **Comments** as the app label and merge tag for provider Transaction Notes ·
-app-only **Verified By** text with active username suggestions and a merge tag.
+app-only **Verified By** text with active username suggestions and a merge tag ·
+25 optional, manually entered app-only fields on both sales tables.
 
 **The feedback widget** loads on every page, signed in or not, and opens a
 panel for sending a comment to the people who maintain this tool. Its "Name"
@@ -455,11 +477,10 @@ capability, ask what it does to the round trip before asking anything else.
 CoStar name and type in storage and CSV. The approved app label **Comments**
 replaces `Transaction Notes` on all app surfaces and in the `{{ comments }}` tag.
 The old `{{ transaction_notes }}` tag is no longer recognized; existing Word
-templates using it must be updated. **Verified By** is the sole app-only data
-field (`_verified_by` text), configured alongside provider fields and merged via
-`{{ verified_by }}`, but never imported or exported in CSV. These exceptions do
-not permit general field aliases or live schema editing. Other provider fields
-continue deriving their labels and tags from their headers.
+templates using it must be updated. **Verified By** and the approved manual sales
+fields appear alongside provider fields and get tags derived from their app
+labels. CSV import and export use CoStar fields exclusively. Other provider
+fields derive their labels and tags from their headers.
 
 Two deliberate exceptions sit outside catalog-derived names. `{{ comp_number }}`
 is output structure: the merge computes it from each selected record's 1-based
@@ -562,7 +583,8 @@ fidelity lives, and it is untouched by any of this.
 
 Two rules do carry over from §6.1. Every **field tag** derives from the app
 field sequence and labels: provider fields follow `COSTAR_HEADER_ROW`, with
-`{{ comments }}` for `Transaction Notes` and the app-only `{{ verified_by }}`.
+`{{ comments }}` for `Transaction Notes`. App-only tags derive from their labels,
+such as `{{ verified_by }}` and `{{ adjusted_sale_price }}`.
 There is no second hand-maintained provider field list. The approved non-field tags are
 `{{ comp_number }}` (sequence) and `{{ record_image }}` (embedded photos from
 `_record_images`). Neither enters CSV. And a template is **user content,
@@ -639,6 +661,7 @@ Match the request to its shape before writing anything.
 | --- | --- |
 | "Show field X on the record screen" / "reorder fields" / "group these together" | **Configuration.** Do it through the admin arrangement. No code. |
 | "Add field X to the database" / "rename this column" / "drop the fields we don't use" | **A change to a closed catalog (§3A).** Not ordinary work. Confirm under §5 first; if approved, the selected header constant, applicable appendix, and tests move together; migrate only if storage changes. |
+| "Add an app-only sales field" | **A scope decision (§5).** After approval, register the field in `app-fields.ts`, document its storage in §3A, and add a migration and tests for both sales paths. The CoStar headers and appendices stay canonical. |
 | "Field X should show as *Y* on screen" | **A scope decision (§5).** Comments for `Transaction Notes` is the approved exception; all other provider labels remain their headers. |
 | "Show or hide a search filter" | **Configuration.** Active Admins use Search Filters for the selected table. Only displayed results columns are eligible; hidden criteria in old URLs are ignored. Record data and field/column configuration are unchanged. |
 | "Make field X filterable" | Display its results column, then enable its search filter. The control type follows the column's Postgres type. |
