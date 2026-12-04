@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { appFieldNames } from './app-fields.ts';
+import { APP_ONLY_FIELD_NAMES, appFieldNames, fieldLabel } from './app-fields.ts';
 import { resultColumns, resultSortValue } from './result-columns.ts';
 import type { LandSale } from './schema.ts';
 
@@ -14,12 +14,12 @@ describe('resultColumns', () => {
     assert.equal(keys.includes('price_per_acre'), false);
   });
 
-  it('uses Comments and Verified By as the only display exceptions', () => {
+  it('uses the approved labels for Comments and the app-only fields', () => {
     const market = resultColumns().find(c => c.key === 'Market');
     assert.equal(market?.label, 'Market');
     assert.deepEqual(resultColumns().filter(c => c.key !== c.label), [
       { key: 'Transaction Notes', label: 'Comments' },
-      { key: '_verified_by', label: 'Verified By' },
+      ...APP_ONLY_FIELD_NAMES.map(key => ({ key, label: fieldLabel(key) })),
     ]);
   });
 

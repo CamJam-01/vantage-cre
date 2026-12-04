@@ -123,12 +123,12 @@ The technical expression of README §6. Everything here is testable, and everyth
 
 **README Appendices A and B are the contracts.** `COSTAR_HEADER_ROW` in `lib/land-sales/costar-fields.ts` is its executable copy and must stay byte-identical to it: **278 header positions, 277 distinct names** (`Sprinklers` at positions 259 and 260; Postgres cannot hold two columns of one name, so both positions share one column).
 
-Land and Improved share 277 distinct stored fields and types, but have separate canonical CSV sequences — see README §3A. `IMPROVED_COSTAR_HEADER_ROW` matches Appendix B: 279 positions, with duplicate `Sprinklers` and `Average Rental Rate Per kW`. Thread the sales path through template, header validation, data-row parsing, export, and default display order. Provider identities and types remain exact. The approved presentation exception is `Transaction Notes` → **Comments** throughout the app, including `{{ comments }}`. The sole app-only data field is `_verified_by` (**Verified By**, nullable text), exposed via `{{ verified_by }}` but never CSV. `lib/land-sales/app-fields.ts` supplies these labels and the app field sequence; CSV code continues using only `costar-fields.ts`.
+Land and Improved share 277 distinct stored fields and types, but have separate canonical CSV sequences — see README §3A. `IMPROVED_COSTAR_HEADER_ROW` matches Appendix B: 279 positions, with duplicate `Sprinklers` and `Average Rental Rate Per kW`. Thread the sales path through template, header validation, data-row parsing, export, and default display order. Provider identities and types remain exact. The approved presentation exception is `Transaction Notes` → **Comments** throughout the app, including `{{ comments }}`. The optional app-only fields in README §3A use `lib/land-sales/app-fields.ts` for their labels and types. The CSV header sequence derives from `costar-fields.ts`.
 
 `land_sales` and `improved_sales` column names are those header strings **verbatim**, spaces, parentheses and all. Consequences:
 
 - Always quote identifiers in queries: `.select('"Secondary Type"')`, `.eq('Property State', v)`.
-- Derive provider lists from `COSTAR_HEADER_ROW`; app controls use `appFieldNames`, which adds only Verified By. Never hand-maintain another list of provider fields.
+- Derive provider lists from `COSTAR_HEADER_ROW`; app controls use `appFieldNames`, which includes the approved app-only fields. Never hand-maintain another list of provider fields.
 - The count `278` is asserted in the migration. If it changes, that assertion changes with it, deliberately.
 - **The catalog is closed.** Adding, removing, renaming, or reordering a header is a contract change requiring a §5 decision, then constant + applicable appendix + tests together, with a migration only when storage changes. Sequence-only changes never require rebuilding a table.
 
@@ -148,11 +148,11 @@ Any new non-catalog storage column joins that table in README §3A, or it is not
 
 **Display never affects storage.** Field visibility, ordering, and record-image placement (`tab` default / `above`) are admin presentation configuration on `result_display_settings`. Hiding a field never drops a column; reordering never reorders the CSV. Export always emits its path's full canonical sequence (Land 278; Improved 279), whatever the arrangement says.
 
-**Required drift guard.** A test must assert that README Appendices A/B and their header constants agree byte-for-byte, and the live `land_sales` / `improved_sales` columns contain their 277 distinct fields plus system carve-outs (`id`, `_sale_date_raw`, `_record_images`, `_verified_by`). Physical database order is independent of CSV order; names and types must agree, and that `costar-column-types.ts` matches the live Postgres types. Without it, "single source of truth" is aspirational.
+**Required drift guard.** A test must assert that README Appendices A/B and their header constants agree byte-for-byte, and the live `land_sales` / `improved_sales` columns contain their 277 distinct fields plus the system and app-only carve-outs in README §3A. Physical database order is independent of CSV order; names and types must agree, and that `costar-column-types.ts` matches the live Postgres types. Without it, "single source of truth" is aspirational.
 
 ### 3.2 Validation
 
-Validation is **per column, driven by the column's type** — `costarColumnType` in `lib/land-sales/costar-column-types.ts` classifies every catalog header as text, number, date, or boolean. There is one validation path, and it addresses columns by header name. Never re-validate ad hoc at a call site, and never hand-write rules for a favoured subset of fields.
+Validation is **per column, driven by the column's type** — `appColumnType` uses the app-only storage type or the provider classification in `costar-column-types.ts`. There is one validation path, and it addresses columns by header name. Never re-validate ad hoc at a call site, and never hand-write rules for a favoured subset of fields.
 
 It is **deliberately forgiving** (README §6.2). Numeric coercion strips currency symbols and separators and yields nothing rather than an error; an unrecognized date yields nothing, with the original text preserved and surfaced as a *warning*. Essentially nothing is required; an empty record is valid.
 
@@ -164,7 +164,7 @@ Validation runs identically client-side (immediate feedback) and server-side (th
 
 Import checks every header in its canonical position. Both paths accept `Ceiling Height` in their respective `Clear Height` position. Row validation uses the canonical `Clear Height` key at that position. Export emits `costarHeaderRow(path.id)` verbatim.
 
-**Any change touching import, export, the catalog, or the schema must be tested in both directions**: a file exported from here re-imports here, and provider data survives unchanged. App-only Verified By is intentionally absent from that round trip. This is README §6.1 and it is the system's central constraint.
+**Any change touching import, export, the catalog, or the schema must be tested in both directions**: a file exported from here re-imports here, and provider data survives unchanged. App-only values stay outside that round trip. This is README §6.1 and it is the system's central constraint.
 
 ### 3.4 Resolve the arrangement defensively
 
@@ -205,7 +205,7 @@ Every mutation leaves an audit entry. Logging is **best-effort and must never bl
 
 README §6.7 is the rule; these are its mechanics.
 
-**Field tags derive from app labels.** `mergeTagName` in `lib/land-sales/merge-tags.ts` lowercases `fieldLabel` and collapses non-alphanumeric runs to underscores. Provider tags remain mechanically derived except `Transaction Notes`, whose approved app label produces `{{ comments }}`. Do not retain `{{ transaction_notes }}` as an alias; templates must use the new tag. `_verified_by` produces `{{ verified_by }}` and is an app field, not a merge-only tag. All 278 app fields produce distinct tags, asserted by a test. Never hand-maintain a second provider field list.
+**Field tags derive from app labels.** `mergeTagName` in `lib/land-sales/merge-tags.ts` lowercases `fieldLabel` and collapses non-alphanumeric runs to underscores. Provider tags remain mechanically derived except `Transaction Notes`, whose approved app label produces `{{ comments }}`. Do not retain `{{ transaction_notes }}` as an alias; templates must use the new tag. `_verified_by` produces `{{ verified_by }}` and is an app field, not a merge-only tag. All provider and app-only fields produce distinct tags, asserted by a test. Never hand-maintain a second provider field list.
 
 **Approved merge-only tags:** `{{ comp_number }}` (1-based position in the merge order; never stored) and `{{ record_image }}` (embeds every entry in `_record_images` into the DOCX via OPC media parts, with captions). Neither enters CSV, field configuration, or `COSTAR_HEADER_ROW`. Any additional computed tag is a README §5 scope decision, not an invitation to generalize a second field model. Image embed logic lives in `lib/land-sales/docx-image.ts`.
 
