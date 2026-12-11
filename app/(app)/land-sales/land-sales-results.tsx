@@ -40,7 +40,7 @@ export async function loadLandSalesPage(
   }
   const visible = new Set(visibleKeys);
   const records = (data ?? []).flatMap(row => {
-    const record = landSaleFromRow(row as Record<string, unknown>);
+    const record = landSaleFromRow(row as Record<string, unknown>, path.id);
     return record ? [projectVisibleLandSale(record, visible)] : [];
   });
   return { records, totalCount: count ?? 0 };
@@ -103,7 +103,7 @@ export async function SalesResultsPage({
 }) {
   const params = await searchParams;
   const page = decodePage(params.page);
-  const sort = decodeSort(params.sort, params.dir);
+  const sort = decodeSort(params.sort, params.dir, path.id);
 
   const supabase = await createClient();
   const [profile, display, outputFlows] = await Promise.all([

@@ -14,12 +14,14 @@ describe('resultColumns', () => {
     assert.equal(keys.includes('price_per_acre'), false);
   });
 
-  it('uses the approved labels for Comments and the app-only fields', () => {
+  it('uses the approved provider labels and the app-only labels', () => {
     const market = resultColumns().find(c => c.key === 'Market');
     assert.equal(market?.label, 'Market');
     assert.deepEqual(resultColumns().filter(c => c.key !== c.label), [
+      { key: 'Buyer (True) Company', label: 'Grantee' },
+      { key: 'Seller (True) Company', label: 'Grantor' },
       { key: 'Transaction Notes', label: 'Comments' },
-      ...APP_ONLY_FIELD_NAMES.map(key => ({ key, label: fieldLabel(key) })),
+      ...APP_ONLY_FIELD_NAMES.filter(key => key !== '_net_rental_area').map(key => ({ key, label: fieldLabel(key) })),
     ]);
   });
 

@@ -86,17 +86,17 @@ describe('effective bookmark filters', () => {
     { column: 'Property County', params: ['county'] },
     { column: 'Market', params: ['market'] },
     { column: 'Secondary Type', params: ['type'] },
-    { column: 'Proposed Use', params: ['proposedUse'] },
+    { column: 'Proposed Use', params: ['proposedUse'], queryColumn: 'proposed_use_labels' },
     { column: 'Land Area SF', params: ['sfMin', 'sfMax'] },
     { column: 'Land Area AC', params: ['acMin', 'acMax'] },
-    { column: 'Building SF', params: ['buildingSfMin', 'buildingSfMax'] },
+    { column: 'Building SF', params: ['buildingSfMin', 'buildingSfMax'], queryColumn: 'search_building_sf' },
     { column: 'Sale Date', params: ['dateFrom', 'dateTo'] },
   ];
-  for (const { column, params } of legacyGroups) {
+  for (const { column, params, queryColumn = column } of legacyGroups) {
     it(`preserves ${column} criteria only when that filter is available`, () => {
       const effective = effectiveSearchFilters(decodeFilters(url), [{ key: column, label: column }]);
       assert.deepEqual([...encodeFilters(effective).keys()].sort(), [...params].sort());
-      assert.ok(landSaleFilterClauses(effective).every(clause => clause.column === (column === 'Proposed Use' ? 'proposed_use_labels' : column)));
+      assert.ok(landSaleFilterClauses(effective).every(clause => clause.column === queryColumn));
     });
   }
 

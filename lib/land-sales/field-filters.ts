@@ -1,4 +1,5 @@
 import { appColumnType } from './app-fields';
+import { NUMERIC_TEXT_SEARCH_FIELDS } from './numeric-search-fields';
 import type { ResultColumn } from './result-columns';
 
 export type FieldFilter =
@@ -14,7 +15,7 @@ export type DraftFieldFilter =
   | { column: string; kind: 'boolean'; value: '' | 'true' | 'false' };
 
 export function emptyDraftFilter(column: string): DraftFieldFilter {
-  const kind = appColumnType(column);
+  const kind = searchFieldKind(column);
   switch (kind) {
     case 'text':
       return { column, kind: 'text', contains: '' };
@@ -29,6 +30,10 @@ export function emptyDraftFilter(column: string): DraftFieldFilter {
       return _exhaustive;
     }
   }
+}
+
+export function searchFieldKind(column: string) {
+  return NUMERIC_TEXT_SEARCH_FIELDS.has(column) ? 'number' : appColumnType(column);
 }
 
 export function encodeFieldFilter(filter: FieldFilter): string {

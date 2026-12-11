@@ -1,4 +1,5 @@
 import { appFieldNames } from './app-fields';
+import type { SalesPathId } from './sales-path';
 
 export type ResultsSortDir = 'asc' | 'desc';
 
@@ -13,7 +14,10 @@ export type ResultsSort = {
  * "N active" badge. */
 export const DEFAULT_RESULTS_SORT: ResultsSort = { column: 'Sale Date', dir: 'desc' };
 
-const SORTABLE_COLUMNS = new Set(appFieldNames());
+const SORTABLE_COLUMNS = {
+  land: new Set(appFieldNames('land')),
+  improved: new Set(appFieldNames('improved')),
+};
 
 function firstString(input: unknown): string | undefined {
   const raw = Array.isArray(input) ? input[0] : input;
@@ -23,9 +27,9 @@ function firstString(input: unknown): string | undefined {
 /** Total decoder: unknown, hidden, or hand-edited columns fall back to the
  * default rather than throwing. A valid column with a missing/invalid dir
  * sorts ascending — the first header click. */
-export function decodeSort(sortInput: unknown, dirInput: unknown): ResultsSort {
+export function decodeSort(sortInput: unknown, dirInput: unknown, pathId: SalesPathId = 'land'): ResultsSort {
   const column = firstString(sortInput);
-  if (!column || !SORTABLE_COLUMNS.has(column)) return DEFAULT_RESULTS_SORT;
+  if (!column || !SORTABLE_COLUMNS[pathId].has(column)) return DEFAULT_RESULTS_SORT;
   const dir = firstString(dirInput) === 'desc' ? 'desc' : 'asc';
   return { column, dir };
 }
@@ -35,7 +39,7 @@ export function encodeSort(sort: ResultsSort): { column: string; dir: ResultsSor
   if (sort.column === DEFAULT_RESULTS_SORT.column && sort.dir === DEFAULT_RESULTS_SORT.dir) {
     return null;
   }
-  if (!SORTABLE_COLUMNS.has(sort.column)) return null;
+  if (!SORTABLE_COLUMNS.improved.has(sort.column)) return null;
   return { column: sort.column, dir: sort.dir === 'desc' ? 'desc' : 'asc' };
 }
 

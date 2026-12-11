@@ -176,7 +176,7 @@ export function makeMergePost(path: SalesPath) {
     try {
       const merged = await mergeRoutedDocx(defaultTemplateBytes, records.map((record, index) => ({
         templateBytes: bytesByTemplateId.get(routedTemplateIds[index]) as Uint8Array,
-        values: mergeValuesForRecord(record.columns, index + 1),
+        values: mergeValuesForRecord(record.columns, index + 1, path.id),
         images: images[index],
       })));
       return new NextResponse(Buffer.from(merged), {

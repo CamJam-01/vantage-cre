@@ -2,61 +2,15 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { COSTAR_HEADER_ROW, COSTAR_HEADERS, costarHeaders, SALE_DATE_RAW_COLUMN } from './costar-fields.ts';
 import {
-  csvHeaderError, importLandSaleRow, makeCsv, makeCsvTemplate,
-  parseCsv, recordKey, RECORD_KEY_COLUMNS, splitFreshAndDuplicates, validateDataRows,
+  makeCsv, makeCsvTemplate, prepareCsvImport,
+  parseCsv, recordKey, RECORD_KEY_COLUMNS, splitFreshAndDuplicates,
 } from './csv.ts';
 import type { LandSale } from './schema.ts';
 import { landSaleFromRow, projectVisibleLandSale } from './db.ts';
 
-function blankCostarRow(): string[] {
-  return COSTAR_HEADERS.map(() => '');
-}
-
-function costarRow(values: Record<string, string>): string[] {
-  const row = blankCostarRow();
-  for (const [header, value] of Object.entries(values)) {
-    const index = COSTAR_HEADERS.indexOf(header);
-    assert.notEqual(index, -1, `unknown CoStar header: ${header}`);
-    row[index] = value;
-  }
-  return row;
-}
-
 function record(columns: Record<string, unknown>, extras: Partial<LandSale> = {}): LandSale {
   return { id: extras.id ?? '1', columns, saleDateRaw: extras.saleDateRaw };
 }
-
-describe('csvHeaderError', () => {
-  it('accepts the CoStar import template headers regardless of case or surrounding space', () => {
-    const headers = [...COSTAR_HEADERS];
-    headers[0] = '  property address';
-    headers[1] = 'PROPERTY CITY';
-    assert.equal(csvHeaderError(headers), undefined);
-  });
-
-  it('rejects extra columns instead of turning them into custom fields', () => {
-    const error = csvHeaderError([...COSTAR_HEADERS, 'Zoning Extra']);
-    assert.equal(typeof error, 'string');
-    assert.match(error as string, /template/i);
-    assert.doesNotMatch(error as string, /map|custom field|new field/i);
-  });
-
-  it('rejects renamed headers instead of offering a mapping step', () => {
-    const headers = ['Property Address', 'City', ...COSTAR_HEADERS.slice(2)];
-    const error = csvHeaderError(headers);
-    assert.equal(typeof error, 'string');
-    assert.match(error as string, /template/i);
-    assert.doesNotMatch(error as string, /map|custom field|new field/i);
-  });
-
-  it('rejects Ceiling Height in place of any other column', () => {
-    for (const pathId of ['land', 'improved'] as const) {
-      const headers = [...costarHeaders(pathId)];
-      headers[headers.indexOf('Column Spacing')] = 'Ceiling Height';
-      assert.ok(csvHeaderError(headers, pathId));
-    }
-  });
-});
 
 describe('makeCsvTemplate', () => {
   it('includes a blank data row so the template itself can import', () => {
@@ -72,85 +26,77 @@ describe('makeCsvTemplate', () => {
   });
 });
 
-describe('validateDataRows', () => {
-  it('accepts a row with every cell blank', () => {
-    const results = validateDataRows([blankCostarRow()]);
-    assert.equal(results[0].ok, true);
-    if (results[0].ok) {
-      assert.equal(results[0].data.columns['Property City'], null);
-      assert.equal(results[0].data.columns['Property State'], null);
-      assert.equal(results[0].columns['Property Address'], null);
+describe('prepareCsvImport', () => {
+  for (const pathId of ['land', 'improved'] as const) {
+    it(`${pathId}: maps reordered headers without shifting values past skipped columns`, () => {
+      const result = prepareCsvImport(
+        '\ufeff Sale PRICE ,Custom Field,, Ceiling Height ,Property State,id,_verified_by,Comments,Property Address\r\n' +
+        '"$1,000",ignored,ignored,18 ft,North Carolina,ignored,ignored,ignored,"123 Main St, Unit 2"\r\n' +
+        '2000,ignored,,24 ft,NC,,,,9 Pine St',
+        pathId,
+      );
+      assert.ok(result.ok);
+      assert.deepEqual(result.rows, [
+        { 'Sale Price': 1000, 'Clear Height': '18 ft', 'Property State': 'North Carolina', 'Property Address': '123 Main St, Unit 2', [SALE_DATE_RAW_COLUMN]: null },
+        { 'Sale Price': 2000, 'Clear Height': '24 ft', 'Property State': 'NC', 'Property Address': '9 Pine St', [SALE_DATE_RAW_COLUMN]: null },
+      ]);
+      assert.deepEqual(result.warnings, [
+        'Skipped CSV headers: “Custom Field”, column 3 (blank header), “id”, “_verified_by”, “Comments”.',
+      ]);
+      assert.deepEqual(result.skippedHeaders, ['Custom Field', 'id', '_verified_by', 'Comments']);
+    });
+
+    it(`${pathId}: rejects a file with zero CoStar matches and lists the headers`, () => {
+      const result = prepareCsvImport('City,Unit Types,_unit_types\nRaleigh,Studio,Studio', pathId);
+      assert.deepEqual(result, {
+        ok: false,
+        error: 'No CSV headers match the CoStar catalog. Unrecognized headers: “City”, “Unit Types”, “_unit_types”.',
+      });
+    });
+  }
+
+  it('reports one named header when skipped columns differ only in case or spacing', () => {
+    const result = prepareCsvImport('Sale Price,Custom Field, custom field ,Ceiling Height\n1234,first,last,18 ft', 'land');
+    assert.ok(result.ok);
+    assert.deepEqual(result.skippedHeaders, ['Custom Field']);
+    assert.deepEqual(result.warnings, ['Skipped CSV headers: “Custom Field”.']);
+  });
+
+  it('rejects an empty file, a file without data rows, and an alternate delimiter', () => {
+    for (const [csv, message] of [
+      ['', /CSV is empty/],
+      ['Property Address,Property City\r\n', /no data rows/],
+      ['Property Address;Sale Date\r\n123 Main St;8/13/2026', /instead of commas/],
+    ] as const) {
+      const result = prepareCsvImport(csv, 'land');
+      assert.equal(result.ok, false);
+      assert.match(result.error, message);
     }
   });
 
-  it('coerces typed cells onto exact header columns', () => {
-    const results = validateDataRows([costarRow({
-      'Property Address': '123 Main St',
-      'Property City': 'Wendell',
-      'Property State': 'NC',
-      'Sale Price': '$1,000',
-      'Buyer (True) Company': 'Acme LLC',
-      'Parcel Number 1 (Min)': 'PIN-1',
-    })]);
-    assert.equal(results[0].ok, true);
-    if (results[0].ok) {
-      assert.equal(results[0].data.columns['Property Address'], '123 Main St');
-      assert.equal(results[0].data.columns['Property City'], 'Wendell');
-      assert.equal(results[0].data.columns['Property State'], 'NC');
-      assert.equal(results[0].data.columns['Sale Price'], 1000);
-      assert.equal(results[0].data.columns['Buyer (True) Company'], 'Acme LLC');
-      assert.equal(results[0].data.columns['Parcel Number 1 (Min)'], 'PIN-1');
-      assert.equal(results[0].columns['Sale Price'], '$1,000');
-    }
+  it('accepts the blank Land template row', () => {
+    const result = prepareCsvImport(makeCsvTemplate(), 'land');
+    assert.ok(result.ok);
+    assert.equal(result.rows.length, 1);
+    assert.ok(Object.values(result.rows[0]).every(value => value === null));
   });
 
-  it('imports onto CoStar columns without prototype identifiers', () => {
-    const results = validateDataRows([costarRow({
-      'Property Address': '123 Main St',
-      'Property State': 'North Carolina',
-      'Sale Price': '$1,000',
-      'Land Area AC': '2.5',
-    })]);
-    assert.equal(results[0].ok, true);
-    if (!results[0].ok) return;
-    const inserted = importLandSaleRow(results[0]);
-    assert.equal('parcel_id' in inserted, false);
-    assert.equal('address' in inserted, false);
-    assert.equal(inserted['Property Address'], '123 Main St');
-    assert.equal(inserted['Property State'], 'North Carolina');
-    assert.equal(inserted['Sale Price'], 1000);
-    assert.equal(inserted['Land Area AC'], 2.5);
+  it('maps both height labels to one field and warns when their values differ', () => {
+    const result = prepareCsvImport('Ceiling Height,Clear Height,CEILING HEIGHT\n18 ft,21 ft,24 ft', 'land');
+    assert.ok(result.ok);
+    assert.equal(result.rows[0]['Clear Height'], '24 ft');
+    assert.deepEqual(result.warnings, ['Row 2, Clear Height: duplicate CSV columns differ — the last value is kept.']);
   });
 
-  it('keeps a non-code Property State on the CoStar column without failing the row', () => {
-    const results = validateDataRows([costarRow({ 'Property State': 'North Carolina' })]);
-    assert.equal(results[0].ok, true);
-    if (results[0].ok) {
-      assert.equal(results[0].data.columns['Property State'], 'North Carolina');
-      assert.equal(results[0].columns['Property State'], 'North Carolina');
-    }
-  });
-
-  it('accepts Sale Date values with a trailing Excel/CoStar timestamp', () => {
-    const results = validateDataRows([costarRow({ 'Sale Date': '8/13/2026 0:00' })]);
-    assert.equal(results[0].ok, true);
-    if (results[0].ok) {
-      assert.equal(results[0].data.columns['Sale Date'], '2026-08-13');
-      assert.equal(results[0].data.saleDateRaw, undefined);
-      assert.equal(results[0].warnings, undefined);
-    }
-  });
-
-  it('preserves unrecognized Sale Date text and warns instead of rejecting', () => {
-    const results = validateDataRows([costarRow({ 'Sale Date': 'sometime last spring' })]);
-    assert.equal(results[0].ok, true);
-    if (!results[0].ok) return;
-    assert.equal(results[0].data.columns['Sale Date'], null);
-    assert.equal(results[0].data.saleDateRaw, 'sometime last spring');
-    assert.ok(results[0].warnings?.[0]?.includes('sometime last spring'));
-    const inserted = importLandSaleRow(results[0]);
-    assert.equal(inserted[SALE_DATE_RAW_COLUMN], 'sometime last spring');
-    assert.equal(inserted['Sale Date'], null);
+  it('coerces Excel dates and preserves unrecognized Sale Date text', () => {
+    const result = prepareCsvImport('Sale Date\r\n8/13/2026 0:00\r\nsometime last spring', 'land');
+    assert.ok(result.ok);
+    assert.deepEqual(result.rows, [
+      { 'Sale Date': '2026-08-13', [SALE_DATE_RAW_COLUMN]: null },
+      { 'Sale Date': null, [SALE_DATE_RAW_COLUMN]: 'sometime last spring' },
+    ]);
+    assert.equal(result.warnings.length, 1);
+    assert.match(result.warnings[0], /Row 3, Sale Date: "sometime last spring"/);
   });
 });
 
@@ -189,21 +135,30 @@ describe('recordKey / splitFreshAndDuplicates', () => {
     assert.equal(fresh.length, 1);
     assert.equal(fresh[0]['Parcel Number 1 (Min)'], 'PIN-2');
   });
+
+  it('does not flag a partial import as a duplicate when the key is empty', () => {
+    const result = prepareCsvImport('Sale Price\n1234', 'land');
+    assert.ok(result.ok);
+    const existing = new Set([recordKey({ 'Property Address': ' ', 'Sale Date': null })]);
+    assert.deepEqual(splitFreshAndDuplicates(
+      [{ columns: result.rows[0], label: 'record' }],
+      existing,
+    ), { fresh: result.rows, duplicates: [] });
+  });
 });
 
 describe('makeCsv', () => {
   it('writes the exact CoStar template header row', () => {
     const header = makeCsv([]).split('\r\n')[0];
     assert.equal(header, COSTAR_HEADER_ROW);
-    assert.equal(csvHeaderError(header.split(',')), undefined);
   });
 
-  it('emits all 278 positions in canonical order regardless of which fields are populated', () => {
+  it('emits all 279 positions in canonical order regardless of which fields are populated', () => {
     const csv = makeCsv([record({ Zoning: 'RA' })]);
     const [headerRow, dataRow] = parseCsv(csv);
-    assert.equal(headerRow.length, 278);
+    assert.equal(headerRow.length, 279);
     assert.equal(headerRow.join(','), COSTAR_HEADER_ROW);
-    assert.equal(dataRow.length, 278);
+    assert.equal(dataRow.length, 279);
     const values = Object.fromEntries(headerRow.map((name, index) => [name, dataRow[index] ?? '']));
     assert.equal(values.Zoning, 'RA');
     assert.equal(values['Property Address'], '');
@@ -249,17 +204,36 @@ describe('makeCsv', () => {
     });
     const visible = projectVisibleLandSale(original, new Set(['Property Address', 'Sale Date']));
     assert.equal('Zoning' in visible.columns, false);
-    const csv = makeCsv([original]);
-    const rows = parseCsv(csv);
-    const validated = validateDataRows(rows.slice(1));
-    assert.equal(validated[0]?.ok, true);
-    if (!validated[0] || !validated[0].ok) return;
-    const imported = importLandSaleRow(validated[0]);
+    const result = prepareCsvImport(makeCsv([original]), 'land');
+    assert.ok(result.ok);
+    const [imported] = result.rows;
     assert.equal(imported.Zoning, 'RA');
     assert.equal(imported['Property Address'], '9 Hidden St');
   });
 
   for (const pathId of ['land', 'improved'] as const) {
+    it(`round-trips Sale Method and accepts older ${pathId} files without it`, () => {
+      const imported = prepareCsvImport('Sale Method,Sale Condition\nStandard Sale,Arms Length', pathId);
+      assert.ok(imported.ok);
+      assert.deepEqual(imported.skippedHeaders, []);
+      const record = landSaleFromRow({ id: '1', ...imported.rows[0] });
+      const csv = makeCsv([record], pathId);
+      const [headers, values] = parseCsv(csv);
+      const methodIndex = headers.indexOf('Sale Method');
+      assert.deepEqual(headers.slice(methodIndex - 1, methodIndex + 2), [
+        'Sale Condition', 'Sale Method', 'Sale Price Comment',
+      ]);
+      assert.equal(values[methodIndex], 'Standard Sale');
+
+      headers.splice(methodIndex, 1);
+      values.splice(methodIndex, 1);
+      const legacy = prepareCsvImport([headers.join(','), values.join(',')].join('\r\n'), pathId);
+      assert.ok(legacy.ok);
+      assert.deepEqual(legacy.warnings, []);
+      assert.equal(legacy.rows[0]['Sale Condition'], 'Arms Length');
+      assert.equal(Object.hasOwn(legacy.rows[0], 'Sale Method'), false);
+    });
+
     it(`imports the ${pathId} legacy height label and re-imports the canonical export`, () => {
       const canonical = costarHeaders(pathId);
       const legacy = canonical.map(header => header === 'Clear Height' ? '  CEILING HEIGHT  ' : header);
@@ -268,23 +242,20 @@ describe('makeCsv', () => {
         if (header === 'Column Spacing') return '30 ft';
         return '';
       });
-      const [headers, ...data] = parseCsv(`${legacy.join(',')}\r\n${values.join(',')}`);
-      assert.equal(csvHeaderError(headers, pathId), undefined);
-
-      const [validated] = validateDataRows(data, pathId);
-      assert.ok(validated.ok);
-      const stored = importLandSaleRow(validated);
+      const result = prepareCsvImport(`${legacy.join(',')}\r\n${values.join(',')}`, pathId);
+      assert.ok(result.ok);
+      assert.deepEqual(result.warnings, []);
+      const [stored] = result.rows;
       assert.equal(stored['Clear Height'], '18 ft 6 in');
       assert.equal(stored['Column Spacing'], '30 ft');
       assert.equal(Object.hasOwn(stored, 'Ceiling Height'), false);
 
       const csv = makeCsv([landSaleFromRow({ id: '1', ...stored })], pathId);
-      const [exportedHeaders, ...exportedData] = parseCsv(csv);
+      const [exportedHeaders] = parseCsv(csv);
       assert.deepEqual(exportedHeaders, canonical);
-      assert.equal(csvHeaderError(exportedHeaders, pathId), undefined);
-      const [reimported] = validateDataRows(exportedData, pathId);
+      const reimported = prepareCsvImport(csv, pathId);
       assert.ok(reimported.ok);
-      assert.equal(importLandSaleRow(reimported)['Clear Height'], '18 ft 6 in');
+      assert.deepEqual(reimported.rows, result.rows);
     });
   }
 });

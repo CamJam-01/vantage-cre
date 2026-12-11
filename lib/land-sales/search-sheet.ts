@@ -1,7 +1,7 @@
-import { appColumnType } from './app-fields';
 import {
   appliedToDraft,
   emptyDraftFilter,
+  searchFieldKind,
   type DraftFieldFilter,
   type FieldFilter,
 } from './field-filters';
@@ -398,7 +398,7 @@ export function filtersFromSearchSheet(fieldFilters: FieldFilter[]): LandSaleFil
 }
 
 export function searchControlHint(column: string): string {
-  const kind = appColumnType(column);
+  const kind = searchFieldKind(column);
   switch (kind) {
     case 'text':
       return 'Contains';

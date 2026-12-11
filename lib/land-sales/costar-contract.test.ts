@@ -6,7 +6,7 @@
  * enforces it. These tests cover the two that live in the repository.
  *
  * The live database is checked out-of-band, since a unit test has no
- * credentials. Run this and expect the same set of 277 catalog names plus
+ * credentials. Run this and expect the same set of 278 catalog names plus
  * the system and app-only carve-outs documented in README §3A on both sales
  * tables:
  *
@@ -63,9 +63,10 @@ describe('CoStar header contract', () => {
     );
   });
 
-  it('holds 278 header positions and 277 distinct names', () => {
-    assert.equal(COSTAR_HEADERS.length, 278);
-    assert.equal(new Set(COSTAR_HEADERS).size, 277);
+  it('holds 279 header positions and 278 distinct names', () => {
+    assert.equal(COSTAR_HEADERS.length, 279);
+    assert.equal(new Set(COSTAR_HEADERS).size, 278);
+    assert.deepEqual(COSTAR_HEADERS.slice(221, 224), ['Sale Condition', 'Sale Method', 'Sale Price Comment']);
   });
 
   it('keeps Clear Height at CoStar CSV column DA (position 105)', () => {
@@ -75,7 +76,7 @@ describe('CoStar header contract', () => {
 
   it('carries the Sprinklers duplicate at the two documented positions', () => {
     const positions = COSTAR_HEADERS.flatMap((h, i) => (h === 'Sprinklers' ? [i + 1] : []));
-    assert.deepEqual(positions, [259, 260], 'Sprinklers must stay at positions 259 and 260 (README §3A)');
+    assert.deepEqual(positions, [260, 261], 'Sprinklers must stay at positions 260 and 261 (README Appendix A)');
   });
 
   it('contains no app-invented identifier', () => {
@@ -153,11 +154,22 @@ describe('creating migration vs catalog', () => {
     }
   }
 
-  it('lists the 277 catalog names in canonical order, and no system stores', () => {
+  it('lists the original catalog names in order, and no system stores', () => {
     const names = migrationColumns().map(c => c.name);
-    assert.deepEqual(names, costarColumnNames());
+    assert.deepEqual(names, costarColumnNames().filter(name => name !== 'Sale Method'));
     assert.equal(names.includes('id'), false, 'id drifted into the creating migration as a catalog column');
     assert.equal(names.includes(SALE_DATE_RAW_COLUMN), false, `${SALE_DATE_RAW_COLUMN} drifted into the creating migration as a catalog column`);
+  });
+
+  it('adds Sale Method as nullable text to both sales tables', () => {
+    const migration = readFileSync(
+      new URL('../../supabase/migrations/20261211142653_add_costar_sale_method.sql', import.meta.url),
+      'utf8',
+    );
+    for (const table of ['land_sales', 'improved_sales']) {
+      assert.ok(migration.includes(`alter table public.${table} add column if not exists "Sale Method" text;`));
+    }
+    assert.equal(costarColumnType('Sale Method'), 'text');
   });
 
   it('matches costar-column-types.ts for every creating-migration column', () => {

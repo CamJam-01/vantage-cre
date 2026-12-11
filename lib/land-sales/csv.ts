@@ -1,7 +1,16 @@
 import type { SalesPathId } from './sales-path';
 import { costarHeaderRow, costarHeaders, SALE_DATE_RAW_COLUMN } from './costar-fields';
-import { costarTextValues, landSaleToRow } from './db';
-import { coerceLandSaleInput, type LandSale, type LandSaleInput } from './schema';
+import { coerceLandSaleInput, type LandSale } from './schema';
+
+export type ImportOutcome = {
+  headerError?: string;
+  rowErrors?: string[];
+  warnings?: string[];
+  duplicates?: string[];
+  inserted?: number;
+  awaitingConfirmation?: boolean;
+  freshCount?: number;
+};
 
 export function csvCell(value: string | number | null | undefined): string {
   const text = String(value ?? '');
@@ -27,10 +36,9 @@ function saleDateExport(record: LandSale): string {
 export function makeCsv(rows: LandSale[], pathId: SalesPathId = 'land'): string {
   const headers = costarHeaders(pathId);
   const body = rows.map(row => {
-    const columns = landSaleToRow(row);
     return headers.map(name => {
       if (name === 'Sale Date') return csvCell(saleDateExport(row));
-      return csvCell(exportCellValue(columns[name]));
+      return csvCell(exportCellValue(row.columns[name]));
     }).join(',');
   });
   return [costarHeaderRow(pathId), ...body].join('\r\n');
@@ -85,66 +93,68 @@ export function parseCsv(text: string): string[][] {
 }
 
 /** Catches the classic "exported with semicolons/tabs instead of commas" case
- * early: parseCsv would otherwise read the whole header line as one column,
- * and every row would then fail validation on nearly every field at once. */
-export function looksLikeWrongDelimiter(headers: string[]): boolean {
+ * early, before the whole header line is reported as one unrecognized column. */
+function looksLikeWrongDelimiter(headers: string[]): boolean {
   return headers.length === 1 && /[;\t]/.test(headers[0]);
 }
 
-/** Each template binds the legacy header to Clear Height at that path's
- * canonical position, which is also the position row validation reads. */
-export function csvHeaderError(headers: string[], pathId: SalesPathId = 'land'): string | undefined {
-  const expected = costarHeaders(pathId);
-  if (headers.length === expected.length && headers.every((header, index) => {
-    const actual = header.trim().toLowerCase();
-    const canonical = expected[index].toLowerCase();
-    return actual === canonical || (canonical === 'clear height' && actual === 'ceiling height');
-  })) return undefined;
+type CsvImport =
+  | { ok: false; error: string }
+  | { ok: true; rows: Record<string, unknown>[]; warnings: string[]; skippedHeaders: string[] };
 
-  return `CSV headers must match the import template (${expected.length} columns). The Clear Height column also accepts “Ceiling Height”.`;
-}
+/** The preview and server share the same provider allowlist and column mapping.
+ * A header's position selects its source cell, even when other headers are skipped. */
+export function prepareCsvImport(text: string, pathId: SalesPathId): CsvImport {
+  const [headers, ...data] = parseCsv(text);
+  if (!headers) return { ok: false, error: 'The CSV is empty. Download the CSV template for valid headers.' };
+  if (looksLikeWrongDelimiter(headers)) {
+    return { ok: false, error: 'This file appears to use semicolons or tabs instead of commas. Re-export it as a comma-separated CSV and try again.' };
+  }
 
-export type ImportRowResult =
-  | { row: number; ok: true; data: LandSaleInput; columns: Record<string, string | null>; warnings?: string[] }
-  | { row: number; ok: false; errors: string[] };
+  const catalog = new Map(costarHeaders(pathId).map(header => [header.toLowerCase(), header]));
+  const skipped = new Map<string | number, string>();
+  const positions: Array<{ column: string; index: number }> = [];
+  headers.forEach((header, index) => {
+    const label = header.trim();
+    const normalized = label.toLowerCase();
+    const column = catalog.get(normalized === 'ceiling height' ? 'clear height' : normalized);
+    if (column) positions.push({ column, index });
+    else {
+      const key = label ? normalized : index;
+      if (!skipped.has(key)) skipped.set(key, label);
+    }
+  });
 
-/** Merge coerced typed values onto the CSV text columns for a land_sales insert.
- * `_sale_date_raw` is written only when Sale Date was unrecognized. */
-export function importLandSaleRow(row: Extract<ImportRowResult, { ok: true }>): Record<string, unknown> {
-  return {
-    ...row.columns,
-    ...row.data.columns,
-    [SALE_DATE_RAW_COLUMN]: row.data.saleDateRaw ?? null,
-  };
-}
+  const skippedLabels = [...skipped].map(([key, label]) =>
+    typeof key === 'number' ? `column ${key + 1} (blank header)` : `“${label}”`,
+  );
+  if (!positions.length) {
+    return { ok: false, error: `No CSV headers match the CoStar catalog. Unrecognized headers: ${skippedLabels.join(', ')}.` };
+  }
+  if (!data.length) return { ok: false, error: 'The CSV contains a header row but no data rows.' };
 
-/** Validates template-ordered CoStar data rows. Unparseable cells become null
- * with a warning (Sale Date keeps its original text); the row is never rejected
- * for a value the type cannot understand. */
-export function validateDataRows(rows: string[][], pathId: SalesPathId = 'land'): ImportRowResult[] {
-  const headers = costarHeaders(pathId);
-  return rows.map((values, index) => {
+  const warnings = skippedLabels.length ? [`Skipped CSV headers: ${skippedLabels.join(', ')}.`] : [];
+  const columns = [...new Set(positions.map(position => position.column))];
+  const rows = data.map((values, index) => {
     const rowNumber = index + 2;
-    const textColumns = costarTextValues(values, headers);
-    const { input, warnings } = coerceLandSaleInput(textColumns, rowNumber);
-    const seen = new Map<string, string>();
+    const raw: Record<string, string> = {};
     const warned = new Set<string>();
-    headers.forEach((header, position) => {
-      const value = (values[position] ?? '').trim();
-      if (seen.has(header) && seen.get(header) !== value && !warned.has(header)) {
-        warnings.push(`Row ${rowNumber}, ${header}: duplicate CSV columns differ — the last value is kept.`);
-        warned.add(header);
+    for (const { column, index } of positions) {
+      const value = (values[index] ?? '').trim();
+      if (Object.hasOwn(raw, column) && raw[column] !== value && !warned.has(column)) {
+        warnings.push(`Row ${rowNumber}, ${column}: duplicate CSV columns differ — the last value is kept.`);
+        warned.add(column);
       }
-      seen.set(header, value);
-    });
+      raw[column] = value;
+    }
+    const { input, warnings: rowWarnings } = coerceLandSaleInput(raw, rowNumber, columns);
+    warnings.push(...rowWarnings);
     return {
-      row: rowNumber,
-      ok: true as const,
-      data: input,
-      columns: textColumns,
-      warnings: warnings.length ? warnings : undefined,
+      ...input.columns,
+      [SALE_DATE_RAW_COLUMN]: input.saleDateRaw ?? null,
     };
   });
+  return { ok: true, rows, warnings, skippedHeaders: [...skipped.values()].filter(Boolean) };
 }
 
 function keyPart(value: unknown): string {
@@ -162,8 +172,10 @@ export const RECORD_KEY_COLUMNS = [
   'Property Address',
 ] as const;
 
+/** An empty fingerprint gives no evidence that two records are duplicates. */
 export function recordKey(columns: Record<string, unknown>): string {
-  return RECORD_KEY_COLUMNS.map(name => keyPart(columns[name])).join('|');
+  const parts = RECORD_KEY_COLUMNS.map(name => keyPart(columns[name]));
+  return parts.some(Boolean) ? parts.join('|') : '';
 }
 
 export function duplicateLabel(columns: Record<string, unknown>): string {
@@ -179,7 +191,8 @@ export function splitFreshAndDuplicates(
   const duplicates: string[] = [];
   const fresh: Record<string, unknown>[] = [];
   for (const row of rows) {
-    if (existingKeys.has(recordKey(row.columns))) duplicates.push(row.label);
+    const key = recordKey(row.columns);
+    if (key && existingKeys.has(key)) duplicates.push(row.label);
     else fresh.push(row.columns);
   }
   return { fresh, duplicates };

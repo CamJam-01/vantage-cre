@@ -72,7 +72,7 @@ export default async function DatabaseTemplatesPage({ searchParams }: PageProps)
           label={path.label}
           templates={templateResult.templates}
           flows={flowResult.flows}
-          tags={mergeTagCatalog()}
+          tags={mergeTagCatalog(path.id)}
           loadError={templateResult.loadError}
           flowLoadError={flowResult.flowLoadError}
         />

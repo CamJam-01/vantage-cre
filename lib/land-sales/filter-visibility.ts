@@ -5,7 +5,7 @@ import type { LandSaleFilters } from './search-params';
 /** Configuration is untrusted; stale or malformed entries never hide a new field. */
 export function readHiddenFilterKeys(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
-  const known = new Set(appFieldNames());
+  const known = new Set(appFieldNames('improved'));
   return [...new Set(value.filter((key): key is string => typeof key === 'string' && known.has(key)))];
 }
 

@@ -1,7 +1,9 @@
 import { redirect } from 'next/navigation';
+import Link from 'next/link';
 import { createClient } from '@/lib/supabase/server';
 import { getCurrentUserProfile, listUserProfiles } from '@/lib/users/roles';
 import { DatabaseManagerTabs, type AuditRow } from '@/components/admin/database-manager-tabs';
+import { SKIPPED_CSV_HEADERS_PATH } from '@/lib/admin/skipped-csv-headers';
 
 const timestampFormat = new Intl.DateTimeFormat('en-US', {
   month: '2-digit', day: '2-digit', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true,
@@ -38,7 +40,7 @@ export default async function DatabaseManagerPage() {
           <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: 32, fontWeight: 600, letterSpacing: '0.01em', color: 'var(--color-text)', margin: 0 }}>
             Settings
           </h1>
-          <div className="tag tag-outline">ADMIN</div>
+          <Link className="btn btn-secondary" href={SKIPPED_CSV_HEADERS_PATH}>Skipped CSV Headers</Link>
         </div>
 
         <DatabaseManagerTabs

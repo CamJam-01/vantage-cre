@@ -8,7 +8,7 @@ import { emptyDraftFilter } from './field-filters.ts';
 import { columnsFromFormData } from './schema.ts';
 import { landSaleFromRow, landSaleToRow } from './db.ts';
 import { mergeVisibleUpdate, sanitizeVisibleCreate } from './visible-record-input.ts';
-import { csvHeaderError, importLandSaleRow, makeCsv, makeCsvTemplate, parseCsv, validateDataRows } from './csv.ts';
+import { makeCsv, makeCsvTemplate, parseCsv, prepareCsvImport } from './csv.ts';
 import { costarHeaderRow } from './costar-fields.ts';
 import { mergeTagCatalog, mergeValuesFromColumns } from './merge-tags.ts';
 import { replaceMergeTags } from './docx-xml.ts';
@@ -17,6 +17,23 @@ import { decodeSort } from './results-sort.ts';
 
 describe('approved app fields', () => {
   for (const pathId of ['land', 'improved'] as const) {
+    it(`${pathId}: uses Grantee and Grantor as app labels for the original CoStar keys`, () => {
+      const columns = resultColumns({ pathId });
+      const grantee = 'Buyer (True) Company';
+      const grantor = 'Seller (True) Company';
+      assert.deepEqual(columns.find(column => column.key === grantee), { key: grantee, label: 'Grantee' });
+      assert.deepEqual(columns.find(column => column.key === grantor), { key: grantor, label: 'Grantor' });
+
+      const imported = prepareCsvImport(`${grantee},${grantor}\nAcme Holdings,Elm Partners`, pathId);
+      assert.ok(imported.ok);
+      assert.deepEqual(imported.skippedHeaders, []);
+      const [row] = imported.rows;
+      const [headers, values] = parseCsv(makeCsv([landSaleFromRow({ id: 'record', ...row })], pathId));
+      assert.equal(headers.join(','), costarHeaderRow(pathId));
+      assert.equal(values[headers.indexOf(grantee)], 'Acme Holdings');
+      assert.equal(values[headers.indexOf(grantor)], 'Elm Partners');
+    });
+
     it(`${pathId}: defaults Verified By after Comments without duplicating saved placements`, () => {
       const columns = resultColumns({ pathId });
       const names = appFieldNames(pathId);
@@ -36,20 +53,19 @@ describe('approved app fields', () => {
       const record = landSaleFromRow({ id: 'record', [COMMENTS_COLUMN]: 'Verified, with owner', ...annotations });
       assert.ok(record);
       const csv = makeCsv([record], pathId);
-      const [headers, row] = parseCsv(csv);
+      const [headers] = parseCsv(csv);
       assert.equal(headers.join(','), costarHeaderRow(pathId));
       assert.equal(headers.includes('Comments'), false);
       assert.equal(parseCsv(makeCsvTemplate(pathId))[0].join(','), costarHeaderRow(pathId));
       assert.equal(csv.includes('app-only sentinel'), false);
-      assert.equal(csvHeaderError(headers, pathId), undefined);
-      const [imported] = validateDataRows([row], pathId);
+      const imported = prepareCsvImport(csv, pathId);
       assert.ok(imported.ok);
-      assert.equal(imported.data.columns[COMMENTS_COLUMN], record.columns[COMMENTS_COLUMN]);
-      const payload = importLandSaleRow(imported);
+      const [payload] = imported.rows;
+      assert.equal(payload[COMMENTS_COLUMN], record.columns[COMMENTS_COLUMN]);
       for (const key of APP_ONLY_FIELD_NAMES) {
         assert.equal(Object.hasOwn(payload, key), false, key);
       }
-      assert.equal(makeCsv([{ id: 'reimported', ...imported.data }], pathId), csv);
+      assert.equal(makeCsv([landSaleFromRow({ id: 'reimported', ...payload })], pathId), csv);
     });
   }
 
@@ -58,9 +74,33 @@ describe('approved app fields', () => {
     assert.match(sql, /array\['land_sales', 'improved_sales'\]/);
     const columns = [...sql.matchAll(/add column if not exists (\w+) (\w+)[ \t]*,?\s*$/gm)]
       .map(([, name, type]) => [name, type]);
-    const manualFields = APP_ONLY_FIELD_NAMES.filter(key => key !== VERIFIED_BY_COLUMN);
+    const manualFields = APP_ONLY_FIELD_NAMES.filter(key =>
+      ![VERIFIED_BY_COLUMN, '_financing', '_net_rental_area'].includes(key));
     assert.equal(manualFields.length, 25);
     assert.deepEqual(columns, manualFields.map(name => [name, appOnlyField(name)?.storageType]));
+  });
+
+  it('stores Financing on both paths and Net Rental Area only on Improved Sales', () => {
+    const form = new FormData();
+    form.set('_financing', '  Seller financing  ');
+    form.set('_net_rental_area', '12,500.5');
+    for (const pathId of ['land', 'improved'] as const) {
+      const hidden = new Set<string>();
+      const submitted = columnsFromFormData(form, hidden, pathId);
+      const payload = landSaleToRow(sanitizeVisibleCreate(submitted, hidden, pathId), pathId);
+      assert.equal(payload._financing, 'Seller financing');
+      assert.equal(Object.hasOwn(payload, '_net_rental_area'), pathId === 'improved');
+      const record = landSaleFromRow({ id: '1', _net_rental_area: 1234, ...payload }, pathId);
+      assert.ok(record);
+      assert.equal(record.columns._net_rental_area, pathId === 'improved' ? 12500.5 : undefined);
+      assert.equal(mergeValuesFromColumns(record.columns, pathId).financing, 'Seller financing');
+      assert.equal(mergeTagCatalog(pathId).some(tag => tag.name === 'net_rental_area_nra'), pathId === 'improved');
+      const csv = makeCsv([record], pathId);
+      assert.equal(parseCsv(csv)[0].join(','), costarHeaderRow(pathId));
+      assert.equal(csv.includes('Seller financing'), false);
+      assert.equal(decodeSort('_net_rental_area', 'asc', pathId).column,
+        pathId === 'improved' ? '_net_rental_area' : 'Sale Date');
+    }
   });
 
   it('stores, displays, and clears typed manual fields while preserving omitted and hidden values', () => {

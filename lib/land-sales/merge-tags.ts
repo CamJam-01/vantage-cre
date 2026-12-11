@@ -1,6 +1,7 @@
 import { appColumnType, appFieldNames, appOnlyField, fieldLabel } from './app-fields';
 import type { CostarColumnType } from './costar-column-types';
 import { formatCatalogValue } from './format';
+import type { SalesPathId } from './sales-path';
 
 /** Tags derive from app labels for both provider fields and stored annotations. */
 export function mergeTagName(header: string): string {
@@ -57,10 +58,10 @@ export const RECORD_IMAGE_MERGE_TAG: MergeTagDescriptor = {
   type: 'image',
 };
 
-/** Every tag a template may use. Merge-only tags come first for discoverability;
+/** Current tags shown to authors. Merge-only tags come first for discoverability;
  * database-field tags retain canonical catalog order. */
-export function mergeTagCatalog(): MergeTagDescriptor[] {
-  const catalogTags: MergeTagDescriptor[] = appFieldNames().map(header => ({
+export function mergeTagCatalog(pathId: SalesPathId = 'land'): MergeTagDescriptor[] {
+  const catalogTags: MergeTagDescriptor[] = appFieldNames(pathId).map(header => ({
     tag: mergeTag(header),
     name: mergeTagName(header),
     header: fieldLabel(header),
@@ -86,11 +87,15 @@ export function mergeValue(header: string, value: unknown): string {
  * rather than falling through to the "unknown tag" path and printing itself. */
 export function mergeValuesFromColumns(
   columns: Readonly<Record<string, unknown>>,
+  pathId: SalesPathId = 'land',
 ): Record<string, string> {
   const values: Record<string, string> = {};
-  for (const header of appFieldNames()) {
+  for (const header of appFieldNames(pathId)) {
     values[mergeTagName(header)] = mergeValue(header, columns[header]);
   }
+  // Existing templates may still use the tags from before the label changes.
+  values.buyer_true_company = values[mergeTagName('Buyer (True) Company')];
+  values.seller_true_company = values[mergeTagName('Seller (True) Company')];
   return values;
 }
 
@@ -99,9 +104,10 @@ export function mergeValuesFromColumns(
 export function mergeValuesForRecord(
   columns: Readonly<Record<string, unknown>>,
   compNumber: number,
+  pathId: SalesPathId = 'land',
 ): Record<string, string> {
   return {
-    ...mergeValuesFromColumns(columns),
+    ...mergeValuesFromColumns(columns, pathId),
     [COMP_NUMBER_MERGE_TAG.name]: String(compNumber),
   };
 }

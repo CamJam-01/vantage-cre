@@ -88,13 +88,18 @@ These terms have precise meanings here. Use them; do not invent synonyms.
 
 **Field**
 : One named attribute of a record. **Provider fields retain their CoStar header strings in storage and CSV.**
-  `Transaction Notes` is labeled **Comments** throughout the app and uses
-  `{{ comments }}`. App-only fields are optional sales annotations stored outside
+  **Comments**, **Grantee**, and **Grantor** are provider field labels in the app
+  (§3A). App-only fields are optional sales annotations stored outside
   the CoStar catalog. The provider catalog
-  is *large* (277 distinct names; 278 Land positions and 279 Improved positions) because it is inherited
+  is *large* (278 distinct names; 279 Land positions and 280 Improved positions) because it is inherited
   wholesale from the provider's export format rather than designed here. Most
   fields are empty on most records. That is expected and must not be
   "cleaned up." The catalog is **closed**: see §3A.
+
+**Skipped CSV Headers**
+: The Admin list of named headers skipped by a sales import that saved records.
+  **Ignore** dismisses the header. **Add** queues it for review and deployment
+  as a permanent CoStar field or a DBMS-only field.
 
 **Field configuration (the *arrangement*)**
 : The Admin-owned, global answer to which fields are **visible**, in what
@@ -175,23 +180,30 @@ These terms have precise meanings here. Use them; do not invent synonyms.
 ## 3A. The field catalog — closed and canonical
 
 **Each sales path has its own exact CoStar CSV sequence.** Appendix A defines
-Land (278 positions); Appendix B defines Improved (279 positions), copied from
-`Costar Improved Sales Template.csv`. They contain the same 277 distinct field
+Land (279 positions); Appendix B defines Improved (280 positions), based on
+`Costar Improved Sales Template.csv`. They contain the same 278 distinct field
 names and use the same Postgres types. The selected path's sequence governs its
-import template, import validation, export, and default display order. There
-are no changes to provider identifiers: Comments retains `Transaction Notes`
-in storage and CSV. All app-only fields are excluded from CSV.
+import template, export, and default display order. Storage and CSV use the
+original provider identifiers. App-only fields are excluded from CSV.
 
-The live `improved_sales` table already contains all 277 required fields. Its
+`Sale Method` is an optional provider text field on both paths. The Land
+export `Costar Comm Land.csv` confirms its placement between `Sale Condition`
+and `Sale Price Comment`. Improved uses the same neighboring fields for the
+addition. Older CSVs can omit it.
+
+The live `improved_sales` table already contains all 278 required fields. Its
 physical column order remains unchanged; CSV values bind by exact header name,
 so matching the provider sequence does not require rebuilding either table.
 
-**The catalog is closed.** No header may be added, removed, renamed, reordered,
-aliased, or given a display synonym except the approved **Comments** label for
-`Transaction Notes`. CSVs always retain `Transaction Notes`; the app and merge
-tag catalog use Comments exclusively. A change to this list is a change
-to the product's contract with CoStar, and is out of scope for ordinary work
-(§5 "Changing this scope").
+**The catalog is closed.** Changes to its names, order, or membership follow
+§5 "Changing this scope". The app uses these approved display labels on both
+sales paths.
+
+| CoStar storage and CSV header | App label |
+| --- | --- |
+| `Transaction Notes` | Comments |
+| `Buyer (True) Company` | Grantee |
+| `Seller (True) Company` | Grantor |
 
 **Display never touches storage.** What appears in the results table and on the
 record create/view/edit screens is the result of an Admin toggling visibility,
@@ -242,13 +254,15 @@ in square feet and `Corner` supplies corner status.
 
 Post Sale Adjustment is a signed USD amount. Adjusted Sale Price and the four
 monthly asking prices are also entered as USD amounts. Conditioned Area uses
-a 0–100 scale. CSV import omits app-only fields and CSV export uses the provider
+a 0–100 scale. **Financing** is optional text on both sales tables.
+**Net Rental Area (NRA)** is optional numeric square footage on Improved Sales.
+CSV import omits app-only fields and CSV export uses the provider
 sequence in Appendix A or B.
 
 ### Verified state
 
 The distinct field names and types in Appendices A/B, the code catalog, and the
-live `land_sales` / `improved_sales` tables agree: 277 catalog columns plus
+live `land_sales` / `improved_sales` tables agree: 278 catalog columns plus
 the documented system and app-only carve-outs. The physical
 database order remains unchanged. **Each appendix is the CSV contract; its code
 constant is the executable copy.** Tests must assert byte-identical header
@@ -268,8 +282,7 @@ Seven capabilities. A change either extends one of these or is out of scope.
    then a property-type path, then build filters. The picker steps exist to make
    the *shape of the full product* legible even while most branches are unbuilt.
 
-3. **Filter.** Two tiers, both of which must agree with each other, and both
-   addressing catalog headers by their exact names:
+3. **Filter.** The search sheet and results apply the same field criteria:
    - **Sales search sheet.** Land and Improved search screens mirror each
      path's record-detail arrangement — the same Admin pages, groups, and
      visible fields, further limited by that table's Search Filters settings,
@@ -289,10 +302,13 @@ Seven capabilities. A change either extends one of these or is out of scope.
      page address. Legacy primary-filter query parameters still decode and seed
      matching blanks so old links keep working.
    - **Field filters** over displayed columns enabled in that table's Search
-     Filters settings, typed by the column's Postgres type: text *contains*,
+     Filters settings, typed by the column's search type: text *contains*,
      numeric *min/max*, date *from/to*, boolean *is*.
      The results sidebar edits them for every path; both search sheets build
      them from the form above.
+   - **Keyword search** on both results tables finds all entered words across
+     displayed, filter-enabled fields on every page. Submitting or clearing
+     keywords returns to page one while preserving field filters and sort.
 
    The effective filter set is fully expressible in the page address, so a search is a
    shareable, bookmarkable, reloadable thing. Do not introduce filter state that
@@ -341,14 +357,18 @@ Seven capabilities. A change either extends one of these or is out of scope.
    records continuously across template changes.
 
 7. **Get records in.** Two paths, both Editor-level:
-   - **Bulk import** of a provider-format CSV using the selected path's header
-     sequence, including the legacy height label (§6.1).
+   - **Bulk import** of a CSV attached to New Search. Editors and Admins can
+     attach or remove a file without resetting the search criteria. Search
+     saves the CSV first, then loads matches using the entered filters.
+     The preview names skipped headers and supports the legacy height label
+     (§6.1). Duplicate confirmation and import errors keep the search draft open.
+     The standalone import pages remain available and link back to results.
    - **Manual entry** of a single record through a form driven by the same
      arrangement as the detail screen. Fields the Admin has hidden are simply
      not offered; their columns still exist and stay untouched.
 
 Alongside the spine, **administration**: field configuration, user and role
-management, and an **audit log** of who changed what and when. Every mutation is
+management, skipped CSV header review, and an **audit log** of who changed what and when. Every mutation is
 expected to leave an audit entry; audit logging is best-effort and must never
 prevent the operation it describes from succeeding.
 
@@ -369,11 +389,15 @@ template routing, and sequential comp numbering** · user administration · audi
 log · user profiles with avatars · an embedded third-party feedback widget ·
 a floating **chat widget** placeholder (badge + panel; no live AI yet) ·
 **record images per comp** (UI + Print embed; excluded from CSV) ·
-path-specific CoStar CSV sequences (278 positions for Land, 279 for Improved) ·
-legacy `Ceiling Height` header support for both sales CSV imports ·
+path-specific CoStar CSV sequences (279 positions for Land, 280 for Improved) ·
+partial and reordered CoStar headers with skipped-header warnings and legacy
+`Ceiling Height` support for both sales CSV imports ·
+Admin review of skipped headers with Ignore and a queue for CoStar or DBMS-only field proposals ·
 **Comments** as the app label and merge tag for provider Transaction Notes ·
+**Grantee** and **Grantor** as app labels and merge tags for the buyer and seller company fields ·
 app-only **Verified By** text with active username suggestions and a merge tag ·
-25 optional, manually entered app-only fields on both sales tables.
+26 optional, manually entered app-only fields on both sales tables ·
+optional Net Rental Area (NRA) on Improved Sales.
 
 **The feedback widget** loads on every page, signed in or not, and opens a
 panel for sending a comment to the people who maintain this tool. Its "Name"
@@ -463,24 +487,36 @@ These are the invariants. Breaking one is a defect even if every test passes.
 The selected path's header row (Appendix A for Land, Appendix B for Improved)
 defines its CSV sequence, including repeated positions. The stored record
 mirrors the distinct names verbatim. Both paths share those names and types.
-Import requires the selected path's header sequence. Both paths accept
-`Ceiling Height` in the `Clear Height` position in their respective templates,
-and import its values into `Clear Height`. Any other rename, reorder, addition,
-or omission is rejected.
+Import matches CoStar headers by name in any order, ignoring capitalization
+and surrounding whitespace. Both paths map `Ceiling Height` to `Clear Height`.
+Unrecognized headers are skipped and named in a warning. Files with zero
+matching headers are rejected. Omitted fields are left blank on new records.
 Export always emits the complete canonical header row, including `Clear Height`.
+
+After an import writes records, only its skipped header names and originating
+sales path are recorded for Admin review. The two sales paths share one entry
+per name, matched without capitalization or surrounding whitespace. Repeat
+imports preserve the decision and update where and when the header appeared.
+Blank headers appear in the import warning and have no name to record. A
+tracking failure appears as a warning on the import result.
+
+Active Admins can ignore a pending header or choose a destination and queue it
+for review. A CoStar proposal needs provider verification and a canonical
+catalog update. A DBMS-only proposal adds an optional manual field outside CSV.
+Both destinations take effect through the usual reviewed migration and app
+deployment.
 
 The point is **lossless round-tripping**: a file exported from here must be
 re-importable here, and provider data must survive the trip unchanged. When adding a
 capability, ask what it does to the round trip before asking anything else.
 
 **Provider identities remain canonical.** Every provider field keeps its exact
-CoStar name and type in storage and CSV. The approved app label **Comments**
-replaces `Transaction Notes` on all app surfaces and in the `{{ comments }}` tag.
-The old `{{ transaction_notes }}` tag is no longer recognized; existing Word
-templates using it must be updated. **Verified By** and the approved manual sales
-fields appear alongside provider fields and get tags derived from their app
-labels. CSV import and export use CoStar fields exclusively. Other provider
-fields derive their labels and tags from their headers.
+CoStar name and type in storage and CSV. The approved app labels in §3A also
+produce the tags `{{ comments }}`, `{{ grantee }}`, and `{{ grantor }}`.
+Existing buyer and seller company tags still resolve in Word templates.
+Templates that use `{{ transaction_notes }}` must use `{{ comments }}` instead.
+**Verified By** and the approved manual sales fields also derive tags from their
+labels. CSV import and export use CoStar fields exclusively.
 
 Two deliberate exceptions sit outside catalog-derived names. `{{ comp_number }}`
 is output structure: the merge computes it from each selected record's 1-based
@@ -505,13 +541,20 @@ Ingest is forgiving in a specific, deliberate way:
   **flagged for human review** in the results table. Silent loss is the failure
   mode this is designed to prevent.
 - Likely duplicates are **reported to the user**, never silently skipped or
-  silently merged. The user decides.
+  silently merged. The user decides. A row with no parcel number, sale date,
+  or address has no duplicate key.
 - Essentially no field is mandatory. An empty record is valid. Ingest exists to
   capture what the provider actually sent, not to enforce an ideal.
 
 Validation runs identically on the client (for immediate feedback) and on the
 server (because the client is not trusted). When those two disagree, the server
 is right and the divergence is a bug.
+
+Price Per SF, Price Per SF (Net), Building SF, Price Per Room, Price Per Unit,
+Number of Units, and Avg Unit SF offer Min and Max in search. Their CoStar
+values remain text in storage and CSV. Search compares parsed numeric values
+and excludes values that cannot be parsed from range matches. Existing text
+filters in URLs still use their original operator.
 
 ### 6.3 Configuration is data
 
@@ -582,8 +625,10 @@ it, and do not "fix" the merge to preserve raw values — the CSV export is wher
 fidelity lives, and it is untouched by any of this.
 
 Two rules do carry over from §6.1. Every **field tag** derives from the app
-field sequence and labels: provider fields follow `COSTAR_HEADER_ROW`, with
-`{{ comments }}` for `Transaction Notes`. App-only tags derive from their labels,
+field sequence and labels. Provider fields follow `COSTAR_HEADER_ROW`. The
+catalog shows the current tags derived from the labels in §3A. Existing
+`{{ buyer_true_company }}` and `{{ seller_true_company }}` placeholders still
+merge from their original columns. App-only tags derive from their labels,
 such as `{{ verified_by }}` and `{{ adjusted_sale_price }}`.
 There is no second hand-maintained provider field list. The approved non-field tags are
 `{{ comp_number }}` (sequence) and `{{ record_image }}` (embedded photos from
@@ -662,7 +707,8 @@ Match the request to its shape before writing anything.
 | "Show field X on the record screen" / "reorder fields" / "group these together" | **Configuration.** Do it through the admin arrangement. No code. |
 | "Add field X to the database" / "rename this column" / "drop the fields we don't use" | **A change to a closed catalog (§3A).** Not ordinary work. Confirm under §5 first; if approved, the selected header constant, applicable appendix, and tests move together; migrate only if storage changes. |
 | "Add an app-only sales field" | **A scope decision (§5).** After approval, register the field in `app-fields.ts`, document its storage in §3A, and add a migration and tests for both sales paths. The CoStar headers and appendices stay canonical. |
-| "Field X should show as *Y* on screen" | **A scope decision (§5).** Comments for `Transaction Notes` is the approved exception; all other provider labels remain their headers. |
+| "Review a column skipped during import" | In **Settings → Skipped CSV Headers**, choose Ignore or select the field type and choose Add. Review queued proposals against the live catalog and provider contract before preparing the applicable migration and app change. |
+| "Field X should show as *Y* on screen" | **A scope decision (§5).** §3A lists the approved app labels. Use `fieldLabel` to display them. |
 | "Show or hide a search filter" | **Configuration.** Active Admins use Search Filters for the selected table. Only displayed results columns are eligible; hidden criteria in old URLs are ignored. Record data and field/column configuration are unchanged. |
 | "Make field X filterable" | Display its results column, then enable its search filter. The control type follows the column's Postgres type. |
 | "Only export the columns we're actually using" | **No.** Export is always the selected path's full canonical sequence (§4.6, §3A). |
@@ -672,7 +718,7 @@ Match the request to its shape before writing anything.
 | "Let the user pick which Output Flow / template to print" | **No.** Each table has exactly one Output Flow; Print uses it. Multiple flows per table are a configuration error (§3 *Output Flow*, §6.7). |
 | "Make the merged document keep raw values" / "import a DOCX" | **No.** A merged document is a deliverable, not an interchange format (§6.7). Fidelity lives in the CSV export. |
 | "Add a Rentals/Ground Lease/… database" | **A new spine branch.** Substantial. Follow `Sales → Land` structurally; expect a new catalog, a new table, and a new arrangement, not a parameterized generalization of the existing one. Improved is already built: the same distinct fields as Land, with its own CSV sequence, table, and arrangement. |
-| "Change what import accepts" | Almost always wrong — re-read §6.1 and confirm the round trip survives before proceeding. |
+| "Change what import accepts" | Follow §6.1 and test the canonical round trip for both sales paths. |
 | "Let users customize their own view" | **Out of scope** as stated (§2, §5). Raise it rather than building it. |
 | "Change a color/spacing/border" | Through design-system tokens only (§6.5). |
 | "Change what the feedback widget asks for / looks like / does with a submission" | **Not here.** Only the loader tag and the name prefill live in this repository (`components/feedback/`); the panel's fields, categories, styling, and destination are configured in the widget vendor's dashboard. Do not rebuild any of it locally. |
@@ -708,14 +754,14 @@ you may expect.
 
 ## Appendix A. Land Sales canonical CoStar header row
 
-**This is the contract.** 278 header positions, 277 distinct names
-(`Sprinklers` appears at positions 259 and 260). This is Land's import/export
+**This is the contract.** 279 header positions, 278 distinct names
+(`Sprinklers` appears at positions 260 and 261). This is Land's template/export
 sequence and default field order. Appendix B defines Improved's sequence.
-Both share these 277 stored names and the column types below; physical database
+Both share these 278 stored names and the column types below; physical database
 column order does not control CSV order.
 
 ```text
-Property Address,Property City,Property State,Property Type,Land Area AC,Land Area SF,Star Rating,Sale Price,Sale Date,Sale Status,Asking Price,Price Per AC Land,Price Per SF Land,Sale Type,Property Name,Buyer (True) Company,Buyer (True) Type,Buyer (True) Secondary Type,Buyer (True) Origin,Acquisition Fund Name,Buyers Broker Company,Seller (True) Company,Seller (True) Type,Seller (True) Secondary Type,Seller (True) Origin,Listing Broker Company,Hold Period,Secondary Type,Proposed Use,Zoning,Market,Disposition Fund Name,Submarket Name,Location Type,Property County,Country,Subcontinent,Continent,Property Zip Code,Corner,Map Code,Actual Cap Rate,Affordable Type,Age,All-Inclusive,All-Suites,Amenities,Anchor Tenants,Assessed Improved,Assessed Land,Assessed Value,Assessed Year,Average Rental Rate Per kW,Avg Unit SF,Brand,Building Class,Building Condition,Building Materials,Building Operating Expenses,Building Park,Building SF,Building Tax Expenses,Buyer (Contact) Address,Buyer (Contact) City,Buyer (Contact) Company,Buyer (Contact) Contact Name,Buyer (Contact) Phone,Buyer (Contact) State,Buyer (Contact) Zip Code,Buyer (Recorded) Address,Buyer (Recorded) City,Buyer (Recorded) Company,Buyer (Recorded) Contact Name,Buyer (Recorded) Phone,Buyer (Recorded) State,Buyer (Recorded) Street Name,Buyer (Recorded) Street Number,Buyer (Recorded) Street Post-Direction,Buyer (Recorded) Street Pre-Direction,Buyer (Recorded) Zip Code,Buyer (True) Address,Buyer (True) City,Buyer (True) Contact Name,Buyer (True) Phone,Buyer (True) Post-Direction,Buyer (True) Pre-Direction,Buyer (True) State,Buyer (True) Street Name,Buyer (True) Street Number,Buyer (True) Zip Code,Buyers Broker Address,Buyers Broker Agent First Name,Buyers Broker Agent Last Name,Buyers Broker City,Buyers Broker Phone,Buyers Broker State,Buyers Broker Street Name,Buyers Broker Street Number,Buyers Broker Street Post-Direction,Buyers Broker Street Pre-Direction,Buyers Broker Zip Code,Capacity - Available kW,Capacity - Critical IT kW,Capacity - Total Utility kW,Clear Height,Column Spacing,Comp ID,Comps Number,Construction Begin,Construction Material,Cooling Redundancy,Coverage,Cross Street,Data Center Tier,Data Center Type,Data Hall Area SF,Data Hall Count,Density kW/rack,Density kW/SF,Description Text,Document Number,Down Payment,Drive Ins,Electric Utility,Fips Code,Fire Sprinkler,First Trust Deed Balance,First Trust Deed Lender,First Trust Deed Payment,First Trust Deed Terms,Flood Risk,Flood Zone,Floor Area Ratio,Frontage,GIM,GRM,Gross Income,Has Lab Space,Heating,Hotel Class,Hotel Location Type,Hotel Operator,Improvement Ratio,Lab Space (SF),Lab Space Percent Composition,Land Improvements,Land SF Gross,Land SF Net,Latitude,Legal Description,Listing Broker Address,Listing Broker Agent First Name,Listing Broker Agent Last Name,Listing Broker City,Listing Broker Phone,Listing Broker State,Listing Broker Street Name,Listing Broker Street Number,Listing Broker Street Post-Direction,Listing Broker Street Pre-Direction,Listing Broker Zip Code,Loading Docks,Longitude,Lot Dimensions,Map Page,Map X,Map Y,Market Time,Multi-Sale Name,Net Income,Non-Arms Length Reasons,Number of 1 Bedroom Units,Number of 2 Bedroom Units,Number of 3 Bedroom Units,Number of Beds,Number of Cranes,Number of Floors,Number of Other Bedroom Units,Number of Parking Spaces,Number of Rooms,Number of Studio Units,Number of Tenants,Number of Units,Office Space,One Bedroom Mix,Other Mix,Parcel Number 1 (Min),Parcel Number 2 (Max),Parent Company,Parking Ratio,Percent Leased,Percent Office,Portfolio City,Portfolio County,Portfolio Name,Portfolio State,Portfolio Zip,Power,Power Redundancy,Power Usage Effectiveness,Pre-Leasing,Price Per AC Land Net,Price Per Room,Price Per SF,Price Per SF (Net),Price Per SF Land Net,Price Per Total kW,Price Per Unit,Pro Forma Cap Rate,Property Street Name,Property Street Number,Property Street Post-Direction,Property Street Pre-Direction,PropertyID,Publication Date,Rail Served,Recording Date,Region,Research Status,Roof Type,Sale Category,Sale Condition,Sale Price Comment,Scale,Second Trust Deed Balance,Second Trust Deed Lender,Second Trust Deed Payment,Second Trust Deed Terms,Seller (Contact) Address,Seller (Contact) City,Seller (Contact) Company,Seller (Contact) Contact Name,Seller (Contact) Phone,Seller (Contact) State,Seller (Contact) Zip Code,Seller (Recorded) Address,Seller (Recorded) City,Seller (Recorded) Company,Seller (Recorded) Contact Name,Seller (Recorded) Phone,Seller (Recorded) State,Seller (Recorded) Street Name,Seller (Recorded) Street Number,Seller (Recorded) Street Post-Direction,Seller (Recorded) Street Pre-Direction,Seller (Recorded) Zip Code,Seller (True) Address,Seller (True) City,Seller (True) Contact Name,Seller (True) Phone,Seller (True) Post-Direction,Seller (True) Pre-Direction,Seller (True) State,Seller (True) Street Name,Seller (True) Street Number,Seller (True) Zip Code,Sewer,Size,Sprinklers,Sprinklers,Stamp,Studio Mix,Submarket Cluster,Submarket Code,Tenancy,Three Bedroom Mix,Title Company,Total Expense Amount,Transaction Notes,Transfer Tax,Two Bedroom Mix,Typical Floor (SF),Units Per Acre,University,Vacancy,Water,Year Built,Year Renovated
+Property Address,Property City,Property State,Property Type,Land Area AC,Land Area SF,Star Rating,Sale Price,Sale Date,Sale Status,Asking Price,Price Per AC Land,Price Per SF Land,Sale Type,Property Name,Buyer (True) Company,Buyer (True) Type,Buyer (True) Secondary Type,Buyer (True) Origin,Acquisition Fund Name,Buyers Broker Company,Seller (True) Company,Seller (True) Type,Seller (True) Secondary Type,Seller (True) Origin,Listing Broker Company,Hold Period,Secondary Type,Proposed Use,Zoning,Market,Disposition Fund Name,Submarket Name,Location Type,Property County,Country,Subcontinent,Continent,Property Zip Code,Corner,Map Code,Actual Cap Rate,Affordable Type,Age,All-Inclusive,All-Suites,Amenities,Anchor Tenants,Assessed Improved,Assessed Land,Assessed Value,Assessed Year,Average Rental Rate Per kW,Avg Unit SF,Brand,Building Class,Building Condition,Building Materials,Building Operating Expenses,Building Park,Building SF,Building Tax Expenses,Buyer (Contact) Address,Buyer (Contact) City,Buyer (Contact) Company,Buyer (Contact) Contact Name,Buyer (Contact) Phone,Buyer (Contact) State,Buyer (Contact) Zip Code,Buyer (Recorded) Address,Buyer (Recorded) City,Buyer (Recorded) Company,Buyer (Recorded) Contact Name,Buyer (Recorded) Phone,Buyer (Recorded) State,Buyer (Recorded) Street Name,Buyer (Recorded) Street Number,Buyer (Recorded) Street Post-Direction,Buyer (Recorded) Street Pre-Direction,Buyer (Recorded) Zip Code,Buyer (True) Address,Buyer (True) City,Buyer (True) Contact Name,Buyer (True) Phone,Buyer (True) Post-Direction,Buyer (True) Pre-Direction,Buyer (True) State,Buyer (True) Street Name,Buyer (True) Street Number,Buyer (True) Zip Code,Buyers Broker Address,Buyers Broker Agent First Name,Buyers Broker Agent Last Name,Buyers Broker City,Buyers Broker Phone,Buyers Broker State,Buyers Broker Street Name,Buyers Broker Street Number,Buyers Broker Street Post-Direction,Buyers Broker Street Pre-Direction,Buyers Broker Zip Code,Capacity - Available kW,Capacity - Critical IT kW,Capacity - Total Utility kW,Clear Height,Column Spacing,Comp ID,Comps Number,Construction Begin,Construction Material,Cooling Redundancy,Coverage,Cross Street,Data Center Tier,Data Center Type,Data Hall Area SF,Data Hall Count,Density kW/rack,Density kW/SF,Description Text,Document Number,Down Payment,Drive Ins,Electric Utility,Fips Code,Fire Sprinkler,First Trust Deed Balance,First Trust Deed Lender,First Trust Deed Payment,First Trust Deed Terms,Flood Risk,Flood Zone,Floor Area Ratio,Frontage,GIM,GRM,Gross Income,Has Lab Space,Heating,Hotel Class,Hotel Location Type,Hotel Operator,Improvement Ratio,Lab Space (SF),Lab Space Percent Composition,Land Improvements,Land SF Gross,Land SF Net,Latitude,Legal Description,Listing Broker Address,Listing Broker Agent First Name,Listing Broker Agent Last Name,Listing Broker City,Listing Broker Phone,Listing Broker State,Listing Broker Street Name,Listing Broker Street Number,Listing Broker Street Post-Direction,Listing Broker Street Pre-Direction,Listing Broker Zip Code,Loading Docks,Longitude,Lot Dimensions,Map Page,Map X,Map Y,Market Time,Multi-Sale Name,Net Income,Non-Arms Length Reasons,Number of 1 Bedroom Units,Number of 2 Bedroom Units,Number of 3 Bedroom Units,Number of Beds,Number of Cranes,Number of Floors,Number of Other Bedroom Units,Number of Parking Spaces,Number of Rooms,Number of Studio Units,Number of Tenants,Number of Units,Office Space,One Bedroom Mix,Other Mix,Parcel Number 1 (Min),Parcel Number 2 (Max),Parent Company,Parking Ratio,Percent Leased,Percent Office,Portfolio City,Portfolio County,Portfolio Name,Portfolio State,Portfolio Zip,Power,Power Redundancy,Power Usage Effectiveness,Pre-Leasing,Price Per AC Land Net,Price Per Room,Price Per SF,Price Per SF (Net),Price Per SF Land Net,Price Per Total kW,Price Per Unit,Pro Forma Cap Rate,Property Street Name,Property Street Number,Property Street Post-Direction,Property Street Pre-Direction,PropertyID,Publication Date,Rail Served,Recording Date,Region,Research Status,Roof Type,Sale Category,Sale Condition,Sale Method,Sale Price Comment,Scale,Second Trust Deed Balance,Second Trust Deed Lender,Second Trust Deed Payment,Second Trust Deed Terms,Seller (Contact) Address,Seller (Contact) City,Seller (Contact) Company,Seller (Contact) Contact Name,Seller (Contact) Phone,Seller (Contact) State,Seller (Contact) Zip Code,Seller (Recorded) Address,Seller (Recorded) City,Seller (Recorded) Company,Seller (Recorded) Contact Name,Seller (Recorded) Phone,Seller (Recorded) State,Seller (Recorded) Street Name,Seller (Recorded) Street Number,Seller (Recorded) Street Post-Direction,Seller (Recorded) Street Pre-Direction,Seller (Recorded) Zip Code,Seller (True) Address,Seller (True) City,Seller (True) Contact Name,Seller (True) Phone,Seller (True) Post-Direction,Seller (True) Pre-Direction,Seller (True) State,Seller (True) Street Name,Seller (True) Street Number,Seller (True) Zip Code,Sewer,Size,Sprinklers,Sprinklers,Stamp,Studio Mix,Submarket Cluster,Submarket Code,Tenancy,Three Bedroom Mix,Title Company,Total Expense Amount,Transaction Notes,Transfer Tax,Two Bedroom Mix,Typical Floor (SF),Units Per Acre,University,Vacancy,Water,Year Built,Year Renovated
 ```
 
 ### Typed columns
@@ -740,12 +786,12 @@ the two must not diverge.
 
 ## Appendix B — Improved Sales CoStar CSV sequence
 
-This is the exact header sequence from the supplied Improved Sales template:
-279 positions, 277 distinct names. `Average Rental Rate Per kW` and `Sprinklers`
+The canonical sequence extends the supplied Improved Sales template with the shared Sale Method header.
+It has 280 positions and 278 distinct names. `Average Rental Rate Per kW` and `Sprinklers`
 each occur twice; both positions share one stored field. Import keeps the last
 value and warns if duplicates differ. Export repeats the stored value into both.
 The field types are the same as Appendix A; database physical order is independent.
 
 ```text
-Property Address,Property City,Property State,Property Type,Building SF,Capacity - Total Utility kW,Capacity - Critical IT kW,Capacity - Available kW,Star Rating,Sale Price,Price Per SF,Sale Date,Sale Status,Asking Price,Percent Leased,Actual Cap Rate,Pro Forma Cap Rate,Sale Type,Property Name,Buyer (True) Company,Buyer (True) Type,Buyer (True) Secondary Type,Buyer (True) Origin,Acquisition Fund Name,Buyers Broker Company,Seller (True) Company,Seller (True) Type,Seller (True) Secondary Type,Seller (True) Origin,Listing Broker Company,Hold Period,Secondary Type,Data Center Type,Building Class,Year Built,Land Area AC,Land Area SF,Number of Floors,Clear Height,Column Spacing,Number of Cranes,Loading Docks,Drive Ins,Sewer,Power,Zoning,Market,Disposition Fund Name,Submarket Name,Location Type,Property County,Country,Subcontinent,Continent,Property Zip Code,Map Code,Data Hall Area SF,Data Hall Count,Power Usage Effectiveness,Data Center Tier,Power Redundancy,Cooling Redundancy,Electric Utility,Density kW/SF,Density kW/rack,Average Rental Rate Per kW,Affordable Type,Age,All-Inclusive,All-Suites,Amenities,Anchor Tenants,Assessed Improved,Assessed Land,Assessed Value,Assessed Year,Average Rental Rate Per kW,Avg Unit SF,Brand,Building Condition,Building Materials,Building Operating Expenses,Building Park,Building Tax Expenses,Buyer (Contact) Address,Buyer (Contact) City,Buyer (Contact) Company,Buyer (Contact) Contact Name,Buyer (Contact) Phone,Buyer (Contact) State,Buyer (Contact) Zip Code,Buyer (Recorded) Address,Buyer (Recorded) City,Buyer (Recorded) Company,Buyer (Recorded) Contact Name,Buyer (Recorded) Phone,Buyer (Recorded) State,Buyer (Recorded) Street Name,Buyer (Recorded) Street Number,Buyer (Recorded) Street Post-Direction,Buyer (Recorded) Street Pre-Direction,Buyer (Recorded) Zip Code,Buyer (True) Address,Buyer (True) City,Buyer (True) Contact Name,Buyer (True) Phone,Buyer (True) Post-Direction,Buyer (True) Pre-Direction,Buyer (True) State,Buyer (True) Street Name,Buyer (True) Street Number,Buyer (True) Zip Code,Buyers Broker Address,Buyers Broker Agent First Name,Buyers Broker Agent Last Name,Buyers Broker City,Buyers Broker Phone,Buyers Broker State,Buyers Broker Street Name,Buyers Broker Street Number,Buyers Broker Street Post-Direction,Buyers Broker Street Pre-Direction,Buyers Broker Zip Code,Comp ID,Comps Number,Construction Begin,Construction Material,Corner,Coverage,Cross Street,Description Text,Document Number,Down Payment,Fips Code,Fire Sprinkler,First Trust Deed Balance,First Trust Deed Lender,First Trust Deed Payment,First Trust Deed Terms,Flood Risk,Flood Zone,Floor Area Ratio,Frontage,GIM,GRM,Gross Income,Has Lab Space,Heating,Hotel Class,Hotel Location Type,Hotel Operator,Improvement Ratio,Lab Space (SF),Lab Space Percent Composition,Land Improvements,Land SF Gross,Land SF Net,Latitude,Legal Description,Listing Broker Address,Listing Broker Agent First Name,Listing Broker Agent Last Name,Listing Broker City,Listing Broker Phone,Listing Broker State,Listing Broker Street Name,Listing Broker Street Number,Listing Broker Street Post-Direction,Listing Broker Street Pre-Direction,Listing Broker Zip Code,Longitude,Lot Dimensions,Map Page,Map X,Map Y,Market Time,Multi-Sale Name,Net Income,Non-Arms Length Reasons,Number of 1 Bedroom Units,Number of 2 Bedroom Units,Number of 3 Bedroom Units,Number of Beds,Number of Other Bedroom Units,Number of Parking Spaces,Number of Rooms,Number of Studio Units,Number of Tenants,Number of Units,Office Space,One Bedroom Mix,Other Mix,Parcel Number 1 (Min),Parcel Number 2 (Max),Parent Company,Parking Ratio,Percent Office,Portfolio City,Portfolio County,Portfolio Name,Portfolio State,Portfolio Zip,Pre-Leasing,Price Per AC Land,Price Per AC Land Net,Price Per Room,Price Per SF (Net),Price Per SF Land,Price Per SF Land Net,Price Per Total kW,Price Per Unit,Property Street Name,Property Street Number,Property Street Post-Direction,Property Street Pre-Direction,PropertyID,Proposed Use,Publication Date,Rail Served,Recording Date,Region,Research Status,Roof Type,Sale Category,Sale Condition,Sale Price Comment,Scale,Second Trust Deed Balance,Second Trust Deed Lender,Second Trust Deed Payment,Second Trust Deed Terms,Seller (Contact) Address,Seller (Contact) City,Seller (Contact) Company,Seller (Contact) Contact Name,Seller (Contact) Phone,Seller (Contact) State,Seller (Contact) Zip Code,Seller (Recorded) Address,Seller (Recorded) City,Seller (Recorded) Company,Seller (Recorded) Contact Name,Seller (Recorded) Phone,Seller (Recorded) State,Seller (Recorded) Street Name,Seller (Recorded) Street Number,Seller (Recorded) Street Post-Direction,Seller (Recorded) Street Pre-Direction,Seller (Recorded) Zip Code,Seller (True) Address,Seller (True) City,Seller (True) Contact Name,Seller (True) Phone,Seller (True) Post-Direction,Seller (True) Pre-Direction,Seller (True) State,Seller (True) Street Name,Seller (True) Street Number,Seller (True) Zip Code,Size,Sprinklers,Sprinklers,Stamp,Studio Mix,Submarket Cluster,Submarket Code,Tenancy,Three Bedroom Mix,Title Company,Total Expense Amount,Transaction Notes,Transfer Tax,Two Bedroom Mix,Typical Floor (SF),Units Per Acre,University,Vacancy,Water,Year Renovated
+Property Address,Property City,Property State,Property Type,Building SF,Capacity - Total Utility kW,Capacity - Critical IT kW,Capacity - Available kW,Star Rating,Sale Price,Price Per SF,Sale Date,Sale Status,Asking Price,Percent Leased,Actual Cap Rate,Pro Forma Cap Rate,Sale Type,Property Name,Buyer (True) Company,Buyer (True) Type,Buyer (True) Secondary Type,Buyer (True) Origin,Acquisition Fund Name,Buyers Broker Company,Seller (True) Company,Seller (True) Type,Seller (True) Secondary Type,Seller (True) Origin,Listing Broker Company,Hold Period,Secondary Type,Data Center Type,Building Class,Year Built,Land Area AC,Land Area SF,Number of Floors,Clear Height,Column Spacing,Number of Cranes,Loading Docks,Drive Ins,Sewer,Power,Zoning,Market,Disposition Fund Name,Submarket Name,Location Type,Property County,Country,Subcontinent,Continent,Property Zip Code,Map Code,Data Hall Area SF,Data Hall Count,Power Usage Effectiveness,Data Center Tier,Power Redundancy,Cooling Redundancy,Electric Utility,Density kW/SF,Density kW/rack,Average Rental Rate Per kW,Affordable Type,Age,All-Inclusive,All-Suites,Amenities,Anchor Tenants,Assessed Improved,Assessed Land,Assessed Value,Assessed Year,Average Rental Rate Per kW,Avg Unit SF,Brand,Building Condition,Building Materials,Building Operating Expenses,Building Park,Building Tax Expenses,Buyer (Contact) Address,Buyer (Contact) City,Buyer (Contact) Company,Buyer (Contact) Contact Name,Buyer (Contact) Phone,Buyer (Contact) State,Buyer (Contact) Zip Code,Buyer (Recorded) Address,Buyer (Recorded) City,Buyer (Recorded) Company,Buyer (Recorded) Contact Name,Buyer (Recorded) Phone,Buyer (Recorded) State,Buyer (Recorded) Street Name,Buyer (Recorded) Street Number,Buyer (Recorded) Street Post-Direction,Buyer (Recorded) Street Pre-Direction,Buyer (Recorded) Zip Code,Buyer (True) Address,Buyer (True) City,Buyer (True) Contact Name,Buyer (True) Phone,Buyer (True) Post-Direction,Buyer (True) Pre-Direction,Buyer (True) State,Buyer (True) Street Name,Buyer (True) Street Number,Buyer (True) Zip Code,Buyers Broker Address,Buyers Broker Agent First Name,Buyers Broker Agent Last Name,Buyers Broker City,Buyers Broker Phone,Buyers Broker State,Buyers Broker Street Name,Buyers Broker Street Number,Buyers Broker Street Post-Direction,Buyers Broker Street Pre-Direction,Buyers Broker Zip Code,Comp ID,Comps Number,Construction Begin,Construction Material,Corner,Coverage,Cross Street,Description Text,Document Number,Down Payment,Fips Code,Fire Sprinkler,First Trust Deed Balance,First Trust Deed Lender,First Trust Deed Payment,First Trust Deed Terms,Flood Risk,Flood Zone,Floor Area Ratio,Frontage,GIM,GRM,Gross Income,Has Lab Space,Heating,Hotel Class,Hotel Location Type,Hotel Operator,Improvement Ratio,Lab Space (SF),Lab Space Percent Composition,Land Improvements,Land SF Gross,Land SF Net,Latitude,Legal Description,Listing Broker Address,Listing Broker Agent First Name,Listing Broker Agent Last Name,Listing Broker City,Listing Broker Phone,Listing Broker State,Listing Broker Street Name,Listing Broker Street Number,Listing Broker Street Post-Direction,Listing Broker Street Pre-Direction,Listing Broker Zip Code,Longitude,Lot Dimensions,Map Page,Map X,Map Y,Market Time,Multi-Sale Name,Net Income,Non-Arms Length Reasons,Number of 1 Bedroom Units,Number of 2 Bedroom Units,Number of 3 Bedroom Units,Number of Beds,Number of Other Bedroom Units,Number of Parking Spaces,Number of Rooms,Number of Studio Units,Number of Tenants,Number of Units,Office Space,One Bedroom Mix,Other Mix,Parcel Number 1 (Min),Parcel Number 2 (Max),Parent Company,Parking Ratio,Percent Office,Portfolio City,Portfolio County,Portfolio Name,Portfolio State,Portfolio Zip,Pre-Leasing,Price Per AC Land,Price Per AC Land Net,Price Per Room,Price Per SF (Net),Price Per SF Land,Price Per SF Land Net,Price Per Total kW,Price Per Unit,Property Street Name,Property Street Number,Property Street Post-Direction,Property Street Pre-Direction,PropertyID,Proposed Use,Publication Date,Rail Served,Recording Date,Region,Research Status,Roof Type,Sale Category,Sale Condition,Sale Method,Sale Price Comment,Scale,Second Trust Deed Balance,Second Trust Deed Lender,Second Trust Deed Payment,Second Trust Deed Terms,Seller (Contact) Address,Seller (Contact) City,Seller (Contact) Company,Seller (Contact) Contact Name,Seller (Contact) Phone,Seller (Contact) State,Seller (Contact) Zip Code,Seller (Recorded) Address,Seller (Recorded) City,Seller (Recorded) Company,Seller (Recorded) Contact Name,Seller (Recorded) Phone,Seller (Recorded) State,Seller (Recorded) Street Name,Seller (Recorded) Street Number,Seller (Recorded) Street Post-Direction,Seller (Recorded) Street Pre-Direction,Seller (Recorded) Zip Code,Seller (True) Address,Seller (True) City,Seller (True) Contact Name,Seller (True) Phone,Seller (True) Post-Direction,Seller (True) Pre-Direction,Seller (True) State,Seller (True) Street Name,Seller (True) Street Number,Seller (True) Zip Code,Size,Sprinklers,Sprinklers,Stamp,Studio Mix,Submarket Cluster,Submarket Code,Tenancy,Three Bedroom Mix,Title Company,Total Expense Amount,Transaction Notes,Transfer Tax,Two Bedroom Mix,Typical Floor (SF),Units Per Acre,University,Vacancy,Water,Year Renovated
 ```

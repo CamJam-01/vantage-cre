@@ -5,13 +5,20 @@ import type { SalesPathId } from './sales-path';
 export const COMMENTS_COLUMN = 'Transaction Notes';
 export const VERIFIED_BY_COLUMN = '_verified_by';
 
+const PROVIDER_FIELD_LABELS = new Map([
+  [COMMENTS_COLUMN, 'Comments'],
+  ['Buyer (True) Company', 'Grantee'],
+  ['Seller (True) Company', 'Grantor'],
+]);
+
 type AppField = {
   label: string;
   storageType: 'text' | 'numeric' | 'integer' | 'date';
   format?: 'currency' | 'percent';
+  pathId?: SalesPathId;
 };
 
-/** Stored annotations common to both sales paths. CSV uses the CoStar catalog alone. */
+/** Optional appraisal annotations outside the shared CoStar CSV catalog. */
 const APP_FIELDS: Readonly<Record<string, AppField>> = {
   [VERIFIED_BY_COLUMN]: { label: 'Verified By', storageType: 'text' },
   _unit_types: { label: 'Unit Types', storageType: 'text' },
@@ -39,6 +46,8 @@ const APP_FIELDS: Readonly<Record<string, AppField>> = {
   _reason_for_adjustment: { label: 'Reason For Adjustment', storageType: 'text' },
   _listing_date: { label: 'Listing Date', storageType: 'date' },
   _contract_date: { label: 'Contract Date', storageType: 'date' },
+  _financing: { label: 'Financing', storageType: 'text' },
+  _net_rental_area: { label: 'Net Rental Area (NRA)', storageType: 'numeric', pathId: 'improved' },
 };
 
 export const APP_ONLY_FIELD_NAMES: readonly string[] = Object.keys(APP_FIELDS);
@@ -57,14 +66,14 @@ export function appColumnType(column: string): CostarColumnType {
 
 /** These approved presentation exceptions never change the provider's CSV headers. */
 export function fieldLabel(column: string): string {
-  if (column === COMMENTS_COLUMN) return 'Comments';
-  return appOnlyField(column)?.label ?? column;
+  return PROVIDER_FIELD_LABELS.get(column) ?? appOnlyField(column)?.label ?? column;
 }
 
 /** Keep Verified By beside Comments and let saved arrangements place new fields. */
 export function appFieldNames(pathId: SalesPathId = 'land'): string[] {
   const providerFields = costarColumnNames(costarHeaders(pathId));
-  return [...withDefaultVerifiedByOrder(providerFields), ...OTHER_APP_FIELDS];
+  const annotations = OTHER_APP_FIELDS.filter(column => !APP_FIELDS[column].pathId || APP_FIELDS[column].pathId === pathId);
+  return [...withDefaultVerifiedByOrder(providerFields), ...annotations];
 }
 
 /** Seed existing arrangements once; an explicit Admin placement always wins. */

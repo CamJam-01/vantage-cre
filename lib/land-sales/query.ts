@@ -5,7 +5,8 @@ import type { LandSale } from './schema';
 import { chunkIds } from './export-ids';
 import { splitProposedUseLabels, uniqueProposedUseLabels } from './proposed-use';
 import { DEFAULT_RESULTS_SORT, type ResultsSort } from './results-sort';
-import { LAND_SALES_PATH, type SalesTable } from './sales-path';
+import { IMPROVED_SALES_PATH, LAND_SALES_PATH, type SalesTable } from './sales-path';
+import { NUMERIC_TEXT_SEARCH_FIELDS } from './numeric-search-fields';
 import {
   SEARCH_SUGGESTION_COLUMNS,
   emptySearchSuggestionDependencies,
@@ -23,6 +24,7 @@ function lastDurationToDate(duration: number, unit: 'months' | 'years'): string 
 }
 
 export type FilterClause =
+  | { op: 'textSearch'; column: string; value: string }
   | { op: 'eq'; column: string; value: string | number | boolean }
   | { op: 'ilike'; column: string; value: string }
   | { op: 'in'; column: string; value: string[] }
@@ -32,6 +34,7 @@ export type FilterClause =
 
 export function landSaleFilterClauses(filters: LandSaleFilters): FilterClause[] {
   const clauses: FilterClause[] = [];
+  if (filters.keywords) clauses.push({ op: 'textSearch', column: 'results_keywords', value: filters.keywords });
   if (filters.state) clauses.push({ op: 'eq', column: 'Property State', value: filters.state });
   if (filters.county) clauses.push({ op: 'ilike', column: 'Property County', value: `%${filters.county}%` });
   if (filters.city) clauses.push({ op: 'ilike', column: 'Property City', value: `%${filters.city}%` });
@@ -42,8 +45,9 @@ export function landSaleFilterClauses(filters: LandSaleFilters): FilterClause[] 
   if (filters.sfMax != null) clauses.push({ op: 'lte', column: 'Land Area SF', value: filters.sfMax });
   if (filters.acMin != null) clauses.push({ op: 'gte', column: 'Land Area AC', value: filters.acMin });
   if (filters.acMax != null) clauses.push({ op: 'lte', column: 'Land Area AC', value: filters.acMax });
-  if (filters.buildingSfMin != null) clauses.push({ op: 'gte', column: 'Building SF', value: filters.buildingSfMin });
-  if (filters.buildingSfMax != null) clauses.push({ op: 'lte', column: 'Building SF', value: filters.buildingSfMax });
+  const buildingSf = NUMERIC_TEXT_SEARCH_FIELDS.get('Building SF') ?? 'Building SF';
+  if (filters.buildingSfMin != null) clauses.push({ op: 'gte', column: buildingSf, value: filters.buildingSfMin });
+  if (filters.buildingSfMax != null) clauses.push({ op: 'lte', column: buildingSf, value: filters.buildingSfMax });
 
   if (filters.time?.mode === 'range') {
     if (filters.time.from) clauses.push({ op: 'gte', column: 'Sale Date', value: filters.time.from });
@@ -58,10 +62,12 @@ export function landSaleFilterClauses(filters: LandSaleFilters): FilterClause[] 
       case 'text':
         clauses.push({ op: 'ilike', column: filter.column, value: `%${filter.contains}%` });
         break;
-      case 'number':
-        if (filter.min != null) clauses.push({ op: 'gte', column: filter.column, value: filter.min });
-        if (filter.max != null) clauses.push({ op: 'lte', column: filter.column, value: filter.max });
+      case 'number': {
+        const column = NUMERIC_TEXT_SEARCH_FIELDS.get(filter.column) ?? filter.column;
+        if (filter.min != null) clauses.push({ op: 'gte', column, value: filter.min });
+        if (filter.max != null) clauses.push({ op: 'lte', column, value: filter.max });
         break;
+      }
       case 'date':
         if (filter.from) clauses.push({ op: 'gte', column: filter.column, value: filter.from });
         if (filter.to) clauses.push({ op: 'lte', column: filter.column, value: filter.to });
@@ -79,6 +85,7 @@ export function landSaleFilterClauses(filters: LandSaleFilters): FilterClause[] 
 }
 
 type FilterableQuery = {
+  textSearch: (column: string, value: string, options: { config: string; type: 'plain' }) => FilterableQuery;
   eq: (column: string, value: string | number | boolean) => FilterableQuery;
   ilike: (column: string, value: string) => FilterableQuery;
   in: (column: string, value: string[]) => FilterableQuery;
@@ -93,6 +100,9 @@ function withLandSaleFilters<T>(query: T, filters: LandSaleFilters): T {
   let next = query as unknown as FilterableQuery;
   for (const clause of landSaleFilterClauses(filters)) {
     switch (clause.op) {
+      case 'textSearch':
+        next = next.textSearch(clause.column, clause.value, { config: 'simple', type: 'plain' });
+        break;
       case 'eq':
         next = next.eq(clause.column, clause.value);
         break;
@@ -552,12 +562,13 @@ export async function fetchLandSalesByIds(
 ): Promise<{ records: LandSale[]; error: string | null }> {
   const records: LandSale[] = [];
   const byId = new Map<string, LandSale>();
+  const pathId = table === IMPROVED_SALES_PATH.table ? IMPROVED_SALES_PATH.id : LAND_SALES_PATH.id;
   for (const chunk of chunkIds(ids)) {
     if (!chunk.length) continue;
     const { data, error } = await supabase.from(table).select('*').in('id', chunk);
     if (error) return { records: [], error: error.message };
     for (const row of data ?? []) {
-      const record = landSaleFromRow(row as Record<string, unknown>);
+      const record = landSaleFromRow(row as Record<string, unknown>, pathId);
       if (record) byId.set(record.id, record);
     }
   }
