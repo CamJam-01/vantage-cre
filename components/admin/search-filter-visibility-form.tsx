@@ -35,7 +35,8 @@ export function SearchFilterVisibilityForm({
         style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}
       >
         <legend style={{ marginBottom: 'var(--space-3)' }}>Displayed search filters</legend>
-        <div style={{ display: 'grid', gap: 'var(--space-2)', maxHeight: 'calc(var(--space-8) * 12)', overflowY: 'auto' }}>
+        {/* Keep the absolutely positioned toggle inputs within the scroll panel. */}
+        <div style={{ position: 'relative', display: 'grid', gap: 'var(--space-2)', maxHeight: 'calc(var(--space-8) * 12)', overflowY: 'auto' }}>
           {columns.map(column => (
             <label key={column.key} className="field-toggle" style={{ padding: 'var(--space-2)', cursor: 'pointer' }}>
               <input

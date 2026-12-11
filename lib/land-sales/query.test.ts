@@ -2,8 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COSTAR_HEADERS } from './costar-fields.ts';
-import { makeCsv, parseCsv, importLandSaleRow, validateDataRows } from './csv.ts';
+import { makeCsv, parseCsv, prepareCsvImport } from './csv.ts';
 import { emptyFilters } from './search-params.ts';
+import { emptyDraftFilter } from './field-filters.ts';
+import { NUMERIC_TEXT_SEARCH_FIELDS } from './numeric-search-fields.ts';
 import {
   applyLandSaleFilters,
   fetchLandSalesByIds,
@@ -24,6 +26,13 @@ describe('isUnsatisfiableRangeError', () => {
 });
 
 describe('applyLandSaleFilters', () => {
+  it('combines keyword search with the existing field criteria', () => {
+    assert.deepEqual(landSaleFilterClauses({ ...emptyFilters, keywords: 'Garner office', state: 'NC' }), [
+      { op: 'textSearch', column: 'results_keywords', value: 'Garner office' },
+      { op: 'eq', column: 'Property State', value: 'NC' },
+    ]);
+  });
+
   it('combines land and building bounds using their stored units', () => {
     assert.deepEqual(landSaleFilterClauses({
       ...emptyFilters, sfMin: 1000, acMax: 3,
@@ -31,15 +40,31 @@ describe('applyLandSaleFilters', () => {
     }), [
       { op: 'gte', column: 'Land Area SF', value: 1000 },
       { op: 'lte', column: 'Land Area AC', value: 3 },
-      { op: 'gte', column: 'Building SF', value: 20000 },
-      { op: 'lte', column: 'Building SF', value: 40000 },
+      { op: 'gte', column: 'search_building_sf', value: 20000 },
+      { op: 'lte', column: 'search_building_sf', value: 40000 },
     ]);
     assert.deepEqual(landSaleFilterClauses({
       ...emptyFilters, buildingSfMin: 0, buildingSfMax: 50000,
     }), [
-      { op: 'gte', column: 'Building SF', value: 0 },
-      { op: 'lte', column: 'Building SF', value: 50000 },
+      { op: 'gte', column: 'search_building_sf', value: 0 },
+      { op: 'lte', column: 'search_building_sf', value: 50000 },
     ]);
+  });
+
+  it('uses numeric projections for new ranges and preserves bookmarked text filters', () => {
+    for (const [column, projected] of NUMERIC_TEXT_SEARCH_FIELDS) {
+      assert.deepEqual(emptyDraftFilter(column), { column, kind: 'number', min: '', max: '' });
+      assert.deepEqual(landSaleFilterClauses({
+        ...emptyFilters, fieldFilters: [
+          { column, kind: 'number', min: 6, max: 20 },
+          { column, kind: 'text', contains: '12' },
+        ],
+      }), [
+        { op: 'gte', column: projected, value: 6 },
+        { op: 'lte', column: projected, value: 20 },
+        { op: 'ilike', column, value: '%12%' },
+      ]);
+    }
   });
 
   function captureOrders() {
@@ -307,11 +332,10 @@ describe('fetchLandSalesByIds', () => {
     const csv = makeCsv(fetched.records);
     const parsed = parseCsv(csv);
     assert.equal(parsed[0].length, COSTAR_HEADERS.length);
-    const validated = validateDataRows(parsed.slice(1));
-    assert.equal(validated.length, ids.length);
-    assert.equal(validated[0].ok, true);
-    if (!validated[0].ok) return;
-    const reimported = importLandSaleRow(validated[0]);
+    const validated = prepareCsvImport(csv, 'land');
+    assert.ok(validated.ok);
+    assert.equal(validated.rows.length, ids.length);
+    const [reimported] = validated.rows;
     assert.equal(reimported.Zoning, 'HIDDEN-RA');
     assert.equal(reimported['Property Address'], '1 Export Way');
   });

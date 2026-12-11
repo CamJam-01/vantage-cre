@@ -1,4 +1,5 @@
 import { APP_ONLY_FIELD_NAMES, appColumnType, appFieldNames, appOnlyField } from './app-fields';
+import type { SalesPathId } from './sales-path';
 import {
   costarColumnNames,
   RECORD_IMAGE_CAPTION_COLUMN,
@@ -85,12 +86,13 @@ export function coerceColumnValue(header: string, value: unknown): unknown {
 export function coerceLandSaleInput(
   raw: Record<string, unknown>,
   rowNumber?: number,
+  headers: readonly string[] = costarColumnNames(),
 ): { input: LandSaleInput; warnings: string[] } {
   const columns: Record<string, unknown> = {};
   const warnings: string[] = [];
   let saleDateRaw: string | undefined;
 
-  for (const header of costarColumnNames()) {
+  for (const header of headers) {
     const value = raw[header];
     if (header === 'Sale Date') {
       const text = value == null ? '' : String(value).trim();
@@ -113,9 +115,9 @@ export function coerceLandSaleInput(
   return { input: { columns, saleDateRaw }, warnings };
 }
 
-export function columnsFromFormData(formData: FormData, hidden: ReadonlySet<string>): LandSaleInput {
+export function columnsFromFormData(formData: FormData, hidden: ReadonlySet<string>, pathId: SalesPathId = 'land'): LandSaleInput {
   const raw: Record<string, unknown> = {};
-  for (const header of appFieldNames()) {
+  for (const header of appFieldNames(pathId)) {
     if (hidden.has(header)) continue;
     const value = formData.get(header);
     if (typeof value === 'string') raw[header] = value;

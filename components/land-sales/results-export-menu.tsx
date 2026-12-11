@@ -58,7 +58,7 @@ export function ResultsExportMenu({
         <Download size={16} strokeWidth={1.5} aria-hidden />
         Reports
       </button>
-      <div id={menuId} className="results-add-dropdown" role="menu">
+      <div id={menuId} className="results-export-dropdown" role="menu">
         <button
           type="button"
           role="menuitem"

@@ -1,11 +1,11 @@
 import { appFieldNames, appOnlyField } from './app-fields';
 import {
-  costarFields,
   RECORD_IMAGES_COLUMN,
   SALE_DATE_RAW_COLUMN,
 } from './costar-fields';
 import { readRecordImagesFromRow } from './record-image';
 import type { LandSale, LandSaleInput } from './schema';
+import type { SalesPathId } from './sales-path';
 
 function asString(value: unknown): string {
   if (value == null) return '';
@@ -14,12 +14,12 @@ function asString(value: unknown): string {
 
 /** Map a land_sales row onto the app record. Fail closed when the uuid `id` is
  * missing — Comp ID is not unique and must never stand in for row identity. */
-export function landSaleFromRow(row: Record<string, unknown>): LandSale | null {
+export function landSaleFromRow(row: Record<string, unknown>, pathId: SalesPathId = 'land'): LandSale | null {
   const id = asString(row.id);
   if (!id) return null;
 
   const columns: Record<string, unknown> = {};
-  for (const name of appFieldNames()) {
+  for (const name of appFieldNames(pathId)) {
     columns[name] = row[name] ?? null;
   }
   const raw = row[SALE_DATE_RAW_COLUMN];
@@ -50,9 +50,9 @@ export function projectVisibleLandSale(record: LandSale, visible: ReadonlySet<st
 /** Write a record back onto sales columns, including the raw-date store and
  * image captions. Image *paths* are updated by their own Server Actions so a
  * catalog Save cannot clear attached photos. */
-export function landSaleToRow(input: LandSaleInput): Record<string, unknown> {
+export function landSaleToRow(input: LandSaleInput, pathId: SalesPathId = 'land'): Record<string, unknown> {
   const columns: Record<string, unknown> = {};
-  for (const name of appFieldNames()) {
+  for (const name of appFieldNames(pathId)) {
     if (appOnlyField(name) && !Object.hasOwn(input.columns, name)) continue;
     columns[name] = input.columns[name] ?? null;
   }
@@ -60,16 +60,5 @@ export function landSaleToRow(input: LandSaleInput): Record<string, unknown> {
   if (input.recordImages) {
     columns[RECORD_IMAGES_COLUMN] = input.recordImages;
   }
-  return columns;
-}
-
-/** Walk the selected CSV sequence into named columns. Duplicate positions
- * share one column and the last value wins (README §3A). */
-export function costarTextValues(values: string[], headers?: readonly string[]): Record<string, string | null> {
-  const columns: Record<string, string | null> = {};
-  costarFields(headers).forEach((field, index) => {
-    const raw = (values[index] ?? '').trim();
-    columns[field.column] = raw ? raw : null;
-  });
   return columns;
 }

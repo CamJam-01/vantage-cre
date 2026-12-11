@@ -2,7 +2,7 @@
 
 import { fieldLabel } from '@/lib/land-sales/app-fields';
 
-import { useState } from 'react';
+import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, Search } from 'lucide-react';
@@ -26,6 +26,10 @@ import {
 } from '@/lib/land-sales/search-sheet';
 import type { SalesPath } from '@/lib/land-sales/sales-path';
 import { SearchSuggestCombobox } from '@/components/ui/search-suggest-combobox';
+import { Blueprint } from '@/components/ui/blueprint';
+import { Button } from '@/components/ui/button';
+import { CsvImportFile, CsvTemplateButton, useCsvImport } from '@/components/land-sales/csv-import-file';
+import { searchAfterCsvImport } from '@/lib/land-sales/search-csv-import';
 
 function filterControlId(column: string, suffix?: string): string {
   const base = `search-${column.replaceAll(/[^a-zA-Z0-9]+/g, '-')}`;
@@ -176,18 +180,24 @@ function SearchFieldControl({
 
 export function LandSalesSearchSheetClient({
   path,
+  canImportCsv,
   pages,
   initial,
   suggestions,
   suggestionDependencies,
 }: {
   path: SalesPath;
+  canImportCsv: boolean;
   pages: RecordDisplayPage[];
   initial: LandSaleFilters;
   suggestions: SearchSuggestions;
   suggestionDependencies: SearchSuggestionDependencies;
 }) {
   const router = useRouter();
+  const csv = useCsvImport(path);
+  const [navigating, startNavigation] = useTransition();
+  const busy = csv.importing || navigating;
+  const awaiting = Boolean(csv.outcome?.awaitingConfirmation);
   const columns = searchSheetColumns(pages);
   const tabbedPages = pages.filter(page => page.title !== null);
   const [activePage, setActivePage] = useState(tabbedPages[0]?.id ?? pages[0]?.id ?? '');
@@ -208,10 +218,19 @@ export function LandSalesSearchSheetClient({
     });
   }
 
-  function handleSearch() {
-    const filters = filtersFromSearchSheet(compactDraftFilters(drafts));
+  async function handleSearch(options?: { skipCsv?: boolean; importNonDuplicates?: boolean }) {
+    if (busy) return;
+    const filters = { ...filtersFromSearchSheet(compactDraftFilters(drafts)), keywords: initial.keywords };
     const params = encodeFilters(filters).toString();
-    router.push(params ? `${path.basePath}?${params}` : path.basePath);
+    const href = params ? `${path.basePath}?${params}` : path.basePath;
+    if (!options?.skipCsv && csv.upload) {
+      if (!csv.ready || (awaiting && !options?.importNonDuplicates)) return;
+      if (!csv.outcome || awaiting) {
+        const result = await csv.runImport(options?.importNonDuplicates);
+        if (!result || !searchAfterCsvImport(result, csv.ready.warnings)) return;
+      }
+    }
+    startNavigation(() => router.push(href));
   }
 
   return (
@@ -221,8 +240,9 @@ export function LandSalesSearchSheetClient({
           <ArrowLeft size={14} strokeWidth={1.5} />
           Back
         </Link>
-        <button type="button" className="search-sheet-action" onClick={handleSearch}>
-          <span>SEARCH</span>
+        <button type="button" className="search-sheet-action"
+          disabled={busy || awaiting || Boolean(csv.upload && !csv.ready)} onClick={() => void handleSearch()}>
+          <span>{csv.importing ? 'IMPORTING…' : navigating ? 'SEARCHING…' : 'SEARCH'}</span>
           <Search size={16} strokeWidth={1.5} />
         </button>
         <div className="record-bar-actions" />
@@ -300,6 +320,34 @@ export function LandSalesSearchSheetClient({
                 </div>
               </section>
             ))
+          )}
+
+          {canImportCsv && (
+            <Blueprint elevation="sm" style={{ marginTop: 'var(--space-6)', padding: 'var(--space-4)' }}>
+              <CsvImportFile csv={csv} label="Attach CSV (optional)" disabled={busy} />
+              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
+                {awaiting && (
+                  <>
+                    {!!csv.outcome?.freshCount && (
+                      <Button type="button" variant="primary" disabled={busy}
+                        onClick={() => void handleSearch({ importNonDuplicates: true })}>
+                        Import {csv.outcome.freshCount} new {csv.outcome.freshCount === 1 ? 'record' : 'records'} and search
+                      </Button>
+                    )}
+                    <Button type="button" variant="secondary" disabled={busy}
+                      onClick={() => void handleSearch({ skipCsv: true })}>
+                      Search without importing
+                    </Button>
+                  </>
+                )}
+                {csv.upload && (
+                  <Button type="button" variant="secondary" disabled={busy} onClick={csv.clearFile}>
+                    Remove CSV
+                  </Button>
+                )}
+                <CsvTemplateButton path={path} />
+              </div>
+            </Blueprint>
           )}
         </div>
       </main>

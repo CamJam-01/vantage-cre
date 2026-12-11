@@ -2,6 +2,15 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeFilters, encodeFilters, emptyFilters, hasAnyFilter, appliedFilterCount } from './search-params.ts';
 
+it('round-trips result keywords with existing criteria and ignores empty searches', () => {
+  const decoded = decodeFilters(encodeFilters({ ...emptyFilters, state: 'NC', keywords: '  Garner   office ' }));
+  assert.equal(decoded.keywords, 'Garner office');
+  assert.equal(decoded.state, 'NC');
+  assert.equal(hasAnyFilter({ ...emptyFilters, keywords: 'Garner' }), true);
+  assert.equal(decodeFilters({ q: ' | ! ' }).keywords, undefined);
+  assert.equal(decodeFilters({ q: 'a'.repeat(400) }).keywords?.length, 200);
+});
+
 describe('building area search params', () => {
   it('round-trips building SF independently from land ranges', () => {
     const filters = { ...emptyFilters, sfMin: 1000, acMax: 3, buildingSfMin: 0, buildingSfMax: 50000 };

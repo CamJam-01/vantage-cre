@@ -176,6 +176,12 @@ h1, h2, h3, h4 { font-family: var(--font-heading); font-weight: var(--font-headi
   padding: var(--space-2) var(--space-4);
   font-size: 14px;
 }
+.search-sheet-action:disabled {
+  background: var(--color-neutral-300);
+  color: var(--color-neutral-700);
+  cursor: not-allowed;
+  box-shadow: none;
+}
 
 /* ══════════════════════════════════════════════════════════════════════════
    Components — built with the tokens above. Plain CSS
@@ -629,6 +635,20 @@ textarea.input { min-height: 90px; resize: vertical; }
   margin-left: auto;
   text-align: right;
 }
+.results-meta-controls,
+.results-keyword-search {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.results-meta-controls {
+  justify-content: space-between;
+}
+.results-keyword-search > .input {
+  flex: 1;
+  width: min(14rem, 100%);
+}
 .results-pager {
   display: flex;
   align-items: center;
@@ -707,7 +727,6 @@ textarea.input { min-height: 90px; resize: vertical; }
   cursor: not-allowed;
 }
 .results-sidebar-badge:disabled:hover { background: var(--color-neutral-100); }
-.results-add-menu,
 .results-export-menu {
   position: relative;
 }
@@ -745,7 +764,7 @@ textarea.input { min-height: 90px; resize: vertical; }
   box-shadow: none;
   cursor: not-allowed;
 }
-.results-add-dropdown {
+.results-export-dropdown {
   display: none;
   position: absolute;
   bottom: calc(100% + var(--space-2));
@@ -757,12 +776,10 @@ textarea.input { min-height: 90px; resize: vertical; }
   box-shadow: var(--shadow-md);
   z-index: 43;
 }
-.results-add-menu.is-open .results-add-dropdown,
-.results-export-menu.is-open .results-add-dropdown {
+.results-export-menu.is-open .results-export-dropdown {
   display: flex;
 }
-.results-add-dropdown a,
-.results-add-dropdown button {
+.results-export-dropdown button {
   display: block;
   width: 100%;
   padding: var(--space-3) var(--space-4);
@@ -775,13 +792,11 @@ textarea.input { min-height: 90px; resize: vertical; }
   text-decoration: none;
   cursor: pointer;
 }
-.results-add-dropdown a:hover,
-.results-add-dropdown a:focus-visible,
-.results-add-dropdown button:hover:not(:disabled),
-.results-add-dropdown button:focus-visible:not(:disabled) {
+.results-export-dropdown button:hover:not(:disabled),
+.results-export-dropdown button:focus-visible:not(:disabled) {
   background: rgba(var(--color-text-rgb), 0.06);
 }
-.results-add-dropdown button:disabled {
+.results-export-dropdown button:disabled {
   color: var(--color-neutral-400);
   cursor: not-allowed;
 }

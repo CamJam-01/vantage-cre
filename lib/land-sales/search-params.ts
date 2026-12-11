@@ -6,6 +6,7 @@ export type TimeFilter =
   | { mode: 'range'; from?: string; to?: string };
 
 export type LandSaleFilters = {
+  keywords?: string;
   state?: string;
   market?: string;
   county?: string;
@@ -24,8 +25,17 @@ export type LandSaleFilters = {
 
 export const emptyFilters: LandSaleFilters = { types: [], proposedUses: [], fieldFilters: [] };
 
+export const RESULTS_KEYWORD_LIMIT = 200;
+
+export function normalizeResultsKeywords(value: string | null | undefined): string | undefined {
+  const keywords = value?.replace(/[\s\u0000]+/g, ' ').trim().slice(0, RESULTS_KEYWORD_LIMIT).trim();
+  return keywords && /[\p{L}\p{N}]/u.test(keywords) ? keywords : undefined;
+}
+
 export function encodeFilters(filters: LandSaleFilters): URLSearchParams {
   const params = new URLSearchParams();
+  const keywords = normalizeResultsKeywords(filters.keywords);
+  if (keywords) params.set('q', keywords);
   if (filters.state) params.set('state', filters.state);
   if (filters.market) params.set('market', filters.market);
   if (filters.county) params.set('county', filters.county);
@@ -96,7 +106,7 @@ export function decodeFilters(input: SearchParamsInput): LandSaleFilters {
     time = { mode: 'range', from: dateFrom, to: dateTo };
   }
 
-  const knownColumns = new Set(appFieldNames());
+  const knownColumns = new Set(appFieldNames('improved'));
   const fieldByColumn = new Map<string, FieldFilter>();
   for (const raw of params.getAll('ff')) {
     const filter = decodeFieldFilter(raw, knownColumns);
@@ -104,6 +114,7 @@ export function decodeFilters(input: SearchParamsInput): LandSaleFilters {
   }
 
   return {
+    keywords: normalizeResultsKeywords(params.get('q')),
     state: params.get('state') ?? undefined,
     market: params.get('market') ?? undefined,
     county: params.get('county') ?? undefined,
@@ -123,7 +134,7 @@ export function decodeFilters(input: SearchParamsInput): LandSaleFilters {
 
 export function hasAnyFilter(filters: LandSaleFilters): boolean {
   return Boolean(
-    filters.state || filters.market || filters.county || filters.city ||
+    filters.keywords || filters.state || filters.market || filters.county || filters.city ||
     filters.types.length || filters.proposedUses.length ||
     filters.sfMin != null || filters.sfMax != null ||
     filters.acMin != null || filters.acMax != null || filters.time ||

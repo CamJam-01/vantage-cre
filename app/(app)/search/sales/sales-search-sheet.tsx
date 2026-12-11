@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
 import { effectiveSearchFilters, searchFilterColumns } from '@/lib/land-sales/filter-visibility';
 import { createClient } from '@/lib/supabase/server';
-import { getCurrentUserProfile } from '@/lib/users/roles';
+import { canEdit, getCurrentUserProfile } from '@/lib/users/roles';
 import { loadDisplaySettings } from '@/lib/land-sales/display-settings';
 import {
   buildRecordDisplayPages,
@@ -50,6 +50,7 @@ export async function SalesSearchSheet({ path, searchParams }: SalesSearchSheetP
     <LandSalesSearchSheetClient
       key={JSON.stringify([filterColumns.map(column => column.key), display.fieldDividers])}
       path={path}
+      canImportCsv={canEdit(profile.role)}
       pages={pages}
       initial={filters}
       suggestions={suggestions}

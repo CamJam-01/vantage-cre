@@ -4,12 +4,13 @@ import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import { logAudit } from '@/lib/audit/log';
+import { SKIPPED_CSV_HEADERS_PATH } from '@/lib/admin/skipped-csv-headers';
+import { recordSkippedCsvHeaders } from '@/lib/supabase/skipped-csv-headers';
 import { landSaleFromRow, landSaleToRow } from '@/lib/land-sales/db';
 import { columnsFromFormData } from '@/lib/land-sales/schema';
 import {
-  looksLikeWrongDelimiter, parseCsv, recordKey, csvHeaderError,
-  importLandSaleRow, validateDataRows, duplicateLabel, splitFreshAndDuplicates,
-  RECORD_KEY_COLUMNS,
+  prepareCsvImport, recordKey, duplicateLabel, splitFreshAndDuplicates,
+  RECORD_KEY_COLUMNS, type ImportOutcome,
 } from '@/lib/land-sales/csv';
 import {
   landSaleDeleteDeniedMessage,
@@ -91,7 +92,7 @@ export async function landSaleIdAtResultPositionAction(
   }
 
   const params = new URLSearchParams(fromQuery ?? '');
-  const sort = decodeSort(params.get('sort'), params.get('dir'));
+  const sort = decodeSort(params.get('sort'), params.get('dir'), path.id);
   const supabase = await createClient();
   const profile = await getCurrentUserProfile(supabase);
   if (!profile || profile.is_suspended) return { error: 'You do not have permission to read records.' };
@@ -133,12 +134,12 @@ export async function createLandSale(
   const next = safeNextPath(formData.get('next'));
   formData.delete('next');
 
-  const submitted = columnsFromFormData(formData, settings.hidden);
-  const sanitized = sanitizeVisibleCreate(submitted, settings.hidden);
+  const submitted = columnsFromFormData(formData, settings.hidden, path.id);
+  const sanitized = sanitizeVisibleCreate(submitted, settings.hidden, path.id);
 
   const { error } = await supabase
     .from(path.table)
-    .insert(landSaleToRow(sanitized));
+    .insert(landSaleToRow(sanitized, path.id));
 
   if (error) return { message: error.message };
   await logAudit(supabase, 'Created Record', `${recordLabel(sanitized.columns, 'record')} added`);
@@ -174,7 +175,7 @@ export async function updateLandSale(
   if (!existingResult.data) return { message: 'This record no longer exists.' };
   if (settings.error) return { message: settings.error };
 
-  const existing = landSaleFromRow(existingResult.data as Record<string, unknown>);
+  const existing = landSaleFromRow(existingResult.data as Record<string, unknown>, path.id);
   if (!existing) return { message: 'This record is missing its identity and cannot be updated.' };
 
   const next = safeNextPath(formData.get('next'));
@@ -182,11 +183,11 @@ export async function updateLandSale(
   const from = formData.get('from');
   formData.delete('from');
 
-  const submitted = columnsFromFormData(formData, settings.hidden);
-  const merged = mergeVisibleUpdate(existing, submitted, settings.hidden);
+  const submitted = columnsFromFormData(formData, settings.hidden, path.id);
+  const merged = mergeVisibleUpdate(existing, submitted, settings.hidden, path.id);
   const { error } = await supabase
     .from(path.table)
-    .update(landSaleToRow(merged))
+    .update(landSaleToRow(merged, path.id))
     .eq('id', id);
 
   if (error) return { message: error.message };
@@ -482,18 +483,8 @@ export async function deleteLandSales(pathId: SalesPathId, ids: string[]): Promi
   return null;
 }
 
-export type ImportOutcome = {
-  headerError?: string;
-  rowErrors?: string[];
-  warnings?: string[];
-  duplicates?: string[];
-  inserted?: number;
-  awaitingConfirmation?: boolean;
-  freshCount?: number;
-};
-
 /** Re-parses the raw CSV text server-side (never trusts the client parse).
- * The shared header check also accepts the legacy height label.
+ * Unrecognized headers are reported alongside row warnings.
  * Duplicates halt the import until the caller chooses to import the rest. */
 export async function importLandSales(
   pathId: SalesPathId,
@@ -507,43 +498,20 @@ export async function importLandSales(
   const denied = await landSaleWriteDeniedMessage(supabase);
   if (denied) return { rowErrors: [denied] };
 
-  const rows = parseCsv(csvText);
-  if (rows.length === 0) {
-    return { headerError: 'The CSV is empty. Download the CSV template and use those headers.' };
-  }
-  const headers = rows[0].map(h => h.trim());
-  if (looksLikeWrongDelimiter(headers)) {
-    return { headerError: 'This file appears to use semicolons or tabs instead of commas. Re-export it as a comma-separated CSV and try again.' };
-  }
-  const headerError = csvHeaderError(headers, path.id);
-  if (headerError) return { headerError };
+  const importFile = prepareCsvImport(csvText, path.id);
+  if (!importFile.ok) return { headerError: importFile.error };
+  const { rows, warnings, skippedHeaders } = importFile;
 
-  const dataRowsRaw = rows.slice(1);
-  if (dataRowsRaw.length === 0) {
-    return { headerError: 'The CSV contains a header row but no data rows.' };
-  }
-
-  const results = validateDataRows(dataRowsRaw, path.id);
-
-  const rowErrors = results.filter(r => !r.ok).flatMap(r => (r.ok ? [] : r.errors));
-  if (rowErrors.length) return { rowErrors };
-
-  const toInsert = results.flatMap(r => (r.ok ? [r] : []));
-  if (!toInsert.length) return { rowErrors: ['No valid rows to import.'] };
-  const warnings = results.flatMap(r => (r.ok ? r.warnings ?? [] : []));
-
-  const { data: existing } = await supabase
+  const { data: existing, error: lookupError } = await supabase
     .from(path.table)
     .select(RECORD_KEY_COLUMNS.map(name => `"${name}"`).join(','));
+  if (lookupError) return { rowErrors: [lookupError.message], warnings };
   const existingRows = Array.isArray(existing) ? existing : [];
   const existingKeys = new Set(
     existingRows.map(r => recordKey(r as unknown as Record<string, unknown>)),
   );
 
-  const prepared = toInsert.map(row => ({
-    columns: importLandSaleRow(row),
-    label: duplicateLabel(row.data.columns),
-  }));
+  const prepared = rows.map(columns => ({ columns, label: duplicateLabel(columns) }));
   const { fresh, duplicates } = splitFreshAndDuplicates(prepared, existingKeys);
 
   if (duplicates.length && !options?.importNonDuplicates) {
@@ -551,22 +519,33 @@ export async function importLandSales(
       duplicates,
       awaitingConfirmation: true,
       freshCount: fresh.length,
-      warnings: warnings.length ? warnings : undefined,
+      warnings,
     };
   }
 
   let inserted = 0;
+  let insertError: string | undefined;
   const chunkSize = 500;
   for (let i = 0; i < fresh.length; i += chunkSize) {
     const chunk = fresh.slice(i, i + chunkSize);
     const { error, count } = await supabase.from(path.table).insert(chunk, { count: 'exact' });
-    if (error) return { rowErrors: [error.message], duplicates, inserted };
+    if (error) {
+      insertError = error.message;
+      break;
+    }
     inserted += count ?? chunk.length;
   }
 
   if (inserted > 0) {
+    if (skippedHeaders.length) {
+      const recorded = await recordSkippedCsvHeaders(supabase, path.id, skippedHeaders);
+      if (recorded) revalidatePath(SKIPPED_CSV_HEADERS_PATH);
+      else warnings.push('The records were imported, but the skipped headers could not be saved for Admin review.');
+    }
     await logAudit(supabase, 'Imported CSV', `${inserted} record${inserted === 1 ? '' : 's'} imported`);
+    revalidateSalesPath(path);
   }
 
-  return { inserted, warnings: warnings.length ? warnings : undefined };
+  if (insertError) return { rowErrors: [insertError], duplicates, inserted, warnings };
+  return { inserted, warnings };
 }

@@ -33,7 +33,7 @@ export async function SalesRecordPage({
   ]);
   if (error) throw new Error(error.message);
   if (!record) notFound();
-  const r = landSaleFromRow(record as Record<string, unknown>);
+  const r = landSaleFromRow(record as Record<string, unknown>, path.id);
   if (!r) notFound();
   const role = profile?.role ?? 'Viewer';
   const active = Boolean(profile && !profile.is_suspended);
@@ -44,7 +44,7 @@ export async function SalesRecordPage({
     decodeFilters(resultsParams),
     searchFilterColumns(resultColumns({ pathId: path.id }), display.hidden, display.hiddenFilters),
   );
-  const sort = decodeSort(resultsParams.get('sort'), resultsParams.get('dir'));
+  const sort = decodeSort(resultsParams.get('sort'), resultsParams.get('dir'), path.id);
   const images = r.recordImages ?? [];
   const [{ prevId, nextId, position, total }, imageSignedUrls, usernameSuggestions] = await Promise.all([
     fetchAdjacentLandSaleIds(

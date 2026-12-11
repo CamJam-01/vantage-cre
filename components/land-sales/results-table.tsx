@@ -1,20 +1,19 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ChevronDown, ChevronUp, ChevronsUpDown, Minus, TriangleAlert } from 'lucide-react';
+import { ChevronDown, ChevronUp, ChevronsUpDown, Minus, Plus, TriangleAlert } from 'lucide-react';
 import { Blueprint } from '@/components/ui/blueprint';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { FiltersSidebar } from '@/components/land-sales/filters-sidebar';
-import { ResultsAddMenu } from '@/components/land-sales/results-add-menu';
 import { ResultsExportMenu } from '@/components/land-sales/results-export-menu';
 import { MergeDocxDialog } from '@/components/land-sales/merge-docx-dialog';
 import { useActivateResultsSelection, useResultsSelection } from '@/components/land-sales/results-selection';
 import { deleteLandSales } from '@/app/(app)/land-sales/actions';
 import { flaggedSaleDateRaw, type LandSale } from '@/lib/land-sales/schema';
-import { encodeFilters, type LandSaleFilters } from '@/lib/land-sales/search-params';
+import { encodeFilters, normalizeResultsKeywords, RESULTS_KEYWORD_LIMIT, type LandSaleFilters } from '@/lib/land-sales/search-params';
 import { PAGE_SIZE, landSalesPageHref, landSalesReturnQuery, resultsRangeLabel } from '@/lib/land-sales/pagination';
 import { formatCatalogValue, formatDate } from '@/lib/land-sales/format';
 import { downloadCsv } from '@/lib/land-sales/csv';
@@ -217,7 +216,11 @@ export function ResultsToolbar({
       )}
 
       <div className="results-fab-dock">
-        {canEdit && <ResultsAddMenu path={path} />}
+        {canEdit && (
+          <Link href={`${path.basePath}/new`} className="results-add-badge" aria-label="Add Record" title="Add Record">
+            <Plus size={20} strokeWidth={1.5} aria-hidden />
+          </Link>
+        )}
         {canDelete && (
           <Button
             variant="icon"
@@ -366,6 +369,38 @@ function ResultsPageInput({
   );
 }
 
+function ResultsKeywordSearch({ path, filters, sort }: { path: SalesPath; filters: LandSaleFilters; sort: ResultsSort }) {
+  const router = useRouter();
+
+  function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const value = new FormData(event.currentTarget).get('q');
+    const keywords = normalizeResultsKeywords(typeof value === 'string' ? value : undefined);
+    router.push(landSalesPageHref({ ...filters, keywords }, 1, sort, path.basePath));
+  }
+
+  return (
+    <form role="search" aria-label="Filter results by keyword" className="results-keyword-search" onSubmit={search}>
+      <input
+        key={filters.keywords ?? ''}
+        className="input"
+        type="search"
+        name="q"
+        aria-label="Search results by keyword"
+        placeholder="Search results by keyword"
+        defaultValue={filters.keywords}
+        maxLength={RESULTS_KEYWORD_LIMIT}
+      />
+      <Button type="submit" variant="secondary">Search</Button>
+      {filters.keywords && (
+        <Link className="btn btn-secondary" href={landSalesPageHref({ ...filters, keywords: undefined }, 1, sort, path.basePath)}>
+          Clear
+        </Link>
+      )}
+    </form>
+  );
+}
+
 function ResultsCount({
   path,
   records,
@@ -401,27 +436,30 @@ function ResultsCount({
           {resultsRangeLabel(page, totalCount, records.length)} matches
         </p>
       </div>
-      {showPager && (
-        <nav aria-label="Results pages" className="results-pager">
-          {page > 1 ? (
-            <Link href={landSalesPageHref(filters, prevPage, sort, path.basePath)} className="btn btn-secondary">Previous</Link>
-          ) : (
-            <span className="btn btn-secondary" aria-disabled="true" style={{ pointerEvents: 'none', opacity: 0.45 }}>Previous</span>
-          )}
-          <ResultsPageInput
-            page={page}
-            lastPage={lastPage}
-            filters={filters}
-            sort={sort}
-            basePath={path.basePath}
-          />
-          {page < lastPage ? (
-            <Link href={landSalesPageHref(filters, page + 1, sort, path.basePath)} className="btn btn-secondary">Next</Link>
-          ) : (
-            <span className="btn btn-secondary" aria-disabled="true" style={{ pointerEvents: 'none', opacity: 0.45 }}>Next</span>
-          )}
-        </nav>
-      )}
+      <div className="results-meta-controls">
+        <ResultsKeywordSearch path={path} filters={filters} sort={sort} />
+        {showPager && (
+          <nav aria-label="Results pages" className="results-pager">
+            {page > 1 ? (
+              <Link href={landSalesPageHref(filters, prevPage, sort, path.basePath)} className="btn btn-secondary">Previous</Link>
+            ) : (
+              <span className="btn btn-secondary" aria-disabled="true" style={{ pointerEvents: 'none', opacity: 0.45 }}>Previous</span>
+            )}
+            <ResultsPageInput
+              page={page}
+              lastPage={lastPage}
+              filters={filters}
+              sort={sort}
+              basePath={path.basePath}
+            />
+            {page < lastPage ? (
+              <Link href={landSalesPageHref(filters, page + 1, sort, path.basePath)} className="btn btn-secondary">Next</Link>
+            ) : (
+              <span className="btn btn-secondary" aria-disabled="true" style={{ pointerEvents: 'none', opacity: 0.45 }}>Next</span>
+            )}
+          </nav>
+        )}
+      </div>
     </div>
   );
 }

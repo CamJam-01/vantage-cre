@@ -13,10 +13,11 @@ import {
 } from './merge-tags.ts';
 
 describe('mergeTagName', () => {
-  it('slugs a catalog header into a tag name', () => {
+  it('slugs a field label into a tag name', () => {
     assert.equal(mergeTagName('Comp ID'), 'comp_id');
     assert.equal(mergeTagName('Property Name'), 'property_name');
-    assert.equal(mergeTagName('Buyer (True) Company'), 'buyer_true_company');
+    assert.equal(mergeTagName('Buyer (True) Company'), 'grantee');
+    assert.equal(mergeTagName('Seller (True) Company'), 'grantor');
     assert.equal(mergeTagName('All-Inclusive'), 'all_inclusive');
     assert.equal(mergeTagName('Density kW/rack'), 'density_kw_rack');
     assert.equal(mergeTagName('Typical Floor (SF)'), 'typical_floor_sf');
@@ -59,6 +60,15 @@ describe('mergeTagCatalog', () => {
     assert.equal(byName.get('zoning'), 'text');
     assert.equal(byName.get('has_lab_space'), 'boolean');
   });
+
+  it('lists the current Grantee and Grantor tags for the original columns', () => {
+    const tags = mergeTagCatalog();
+    assert.deepEqual(tags.filter(tag => tag.name === 'grantee' || tag.name === 'grantor')
+      .map(tag => [tag.name, tag.header, tag.column]), [
+      ['grantee', 'Grantee', 'Buyer (True) Company'],
+      ['grantor', 'Grantor', 'Seller (True) Company'],
+    ]);
+  });
 });
 
 describe('mergeValue', () => {
@@ -98,13 +108,17 @@ describe('mergeValuesFromColumns', () => {
     'Land Area AC': 5,
     'Sale Date': '2025-08-14T00:00:00',
     'Buyer (True) Company': 'Acme Holdings',
+    'Seller (True) Company': 'Elm Partners',
   };
 
   it('keys merged text by tag name', () => {
     const values = mergeValuesFromColumns(columns);
     assert.equal(values.property_name, 'Riverbend Tract');
     assert.equal(values.sale_price, '$1,250,000');
-    assert.equal(values.buyer_true_company, 'Acme Holdings');
+    assert.equal(values.grantee, 'Acme Holdings');
+    assert.equal(values.grantor, 'Elm Partners');
+    assert.equal(values.buyer_true_company, values.grantee);
+    assert.equal(values.seller_true_company, values.grantor);
   });
 
   it('supplies an entry for every catalog field, so an unset one blanks its tag', () => {

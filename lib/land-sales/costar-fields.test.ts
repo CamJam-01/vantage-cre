@@ -10,7 +10,7 @@ import {
 describe('costarFields', () => {
   it('keeps CoStar header order and uses the exact header as the column name', () => {
     const fields = costarFields();
-    assert.equal(fields.length, 278);
+    assert.equal(fields.length, 279);
     assert.equal(fields[0]?.header, 'Property Address');
     assert.equal(fields[0]?.column, 'Property Address');
     assert.equal(fields.some(field => field.column === SALE_DATE_RAW_COLUMN), false);
@@ -38,6 +38,6 @@ describe('costarFields', () => {
     assert.equal(costarColumnNames().includes('mutated'), false);
     const fields = costarFields();
     fields.pop();
-    assert.equal(costarFields().length, 278);
+    assert.equal(costarFields().length, 279);
   });
 });
