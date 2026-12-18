@@ -2,10 +2,10 @@
 
 import { fieldLabel } from '@/lib/land-sales/app-fields';
 
-import { useState, useTransition } from 'react';
+import { useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowLeft, Search } from 'lucide-react';
+import { ArrowLeft, Check, Search } from 'lucide-react';
 import {
   compactDraftFilters,
   emptyDraftFilter,
@@ -26,7 +26,6 @@ import {
 } from '@/lib/land-sales/search-sheet';
 import type { SalesPath } from '@/lib/land-sales/sales-path';
 import { SearchSuggestCombobox } from '@/components/ui/search-suggest-combobox';
-import { Blueprint } from '@/components/ui/blueprint';
 import { Button } from '@/components/ui/button';
 import { CsvImportFile, CsvTemplateButton, useCsvImport } from '@/components/land-sales/csv-import-file';
 import { searchAfterCsvImport } from '@/lib/land-sales/search-csv-import';
@@ -61,12 +60,30 @@ function SearchSheetField({
   options: string[];
   onChange: (next: DraftFieldFilter) => void;
 }) {
+  const [alternateYear, setAlternateYear] = useState<DraftFieldFilter>();
+  const canToggleRange = item.column === 'Year Built' && (item.kind === 'text' || item.kind === 'number');
   const labelFor = item.kind === 'number' || item.kind === 'date'
     ? undefined
     : filterControlId(item.column);
+
+  function toggleYearRange() {
+    if (item.kind !== 'text' && item.kind !== 'number') return;
+    const next = item.kind === 'text'
+      ? { column: item.column, kind: 'number' as const, min: item.contains, max: item.contains }
+      : { column: item.column, kind: 'text' as const, contains: item.min === item.max ? item.min : '' };
+    setAlternateYear(item);
+    onChange(alternateYear ?? next);
+  }
+
   return (
-    <div className="record-field record-span-4">
-      <label htmlFor={labelFor}>{label}</label>
+    <div className="record-field record-span-4 search-sheet-field">
+      <label htmlFor={labelFor}>{item.column === 'Clear Height' && item.kind === 'number' ? `${label} (ft)` : label}</label>
+      {canToggleRange && (
+        <button type="button" className="btn btn-ghost search-range-toggle"
+          aria-label="Year Built range" aria-pressed={item.kind === 'number'} onClick={toggleYearRange}>
+          Range
+        </button>
+      )}
       <SearchFieldControl item={item} options={options} onChange={onChange} />
     </div>
   );
@@ -195,6 +212,7 @@ export function LandSalesSearchSheetClient({
 }) {
   const router = useRouter();
   const csv = useCsvImport(path);
+  const csvDialog = useRef<HTMLDialogElement>(null);
   const [navigating, startNavigation] = useTransition();
   const busy = csv.importing || navigating;
   const awaiting = Boolean(csv.outcome?.awaitingConfirmation);
@@ -224,10 +242,16 @@ export function LandSalesSearchSheetClient({
     const params = encodeFilters(filters).toString();
     const href = params ? `${path.basePath}?${params}` : path.basePath;
     if (!options?.skipCsv && csv.upload) {
-      if (!csv.ready || (awaiting && !options?.importNonDuplicates)) return;
+      if (!csv.ready || (awaiting && !options?.importNonDuplicates)) {
+        csvDialog.current?.showModal();
+        return;
+      }
       if (!csv.outcome || awaiting) {
         const result = await csv.runImport(options?.importNonDuplicates);
-        if (!result || !searchAfterCsvImport(result, csv.ready.warnings)) return;
+        if (!result || !searchAfterCsvImport(result, csv.ready.warnings)) {
+          csvDialog.current?.showModal();
+          return;
+        }
       }
     }
     startNavigation(() => router.push(href));
@@ -240,12 +264,19 @@ export function LandSalesSearchSheetClient({
           <ArrowLeft size={14} strokeWidth={1.5} />
           Back
         </Link>
-        <button type="button" className="search-sheet-action"
-          disabled={busy || awaiting || Boolean(csv.upload && !csv.ready)} onClick={() => void handleSearch()}>
-          <span>{csv.importing ? 'IMPORTING…' : navigating ? 'SEARCHING…' : 'SEARCH'}</span>
-          <Search size={16} strokeWidth={1.5} />
-        </button>
-        <div className="record-bar-actions" />
+        <div className="search-sheet-actions">
+          {canImportCsv && (
+            <Button type="button" aria-haspopup="dialog" disabled={busy}
+              onClick={() => csvDialog.current?.showModal()}>
+              {csv.ready && <Check size={14} strokeWidth={1.5} aria-hidden />}
+              Import CSV
+            </Button>
+          )}
+          <button type="button" className="search-sheet-action" disabled={busy} onClick={() => void handleSearch()}>
+            <span>{csv.importing ? 'IMPORTING…' : navigating ? 'SEARCHING…' : 'SEARCH'}</span>
+            <Search size={16} strokeWidth={1.5} />
+          </button>
+        </div>
       </div>
 
       <main className="record-page">
@@ -322,35 +353,42 @@ export function LandSalesSearchSheetClient({
             ))
           )}
 
-          {canImportCsv && (
-            <Blueprint elevation="sm" style={{ marginTop: 'var(--space-6)', padding: 'var(--space-4)' }}>
-              <CsvImportFile csv={csv} label="Attach CSV (optional)" disabled={busy} />
-              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
-                {awaiting && (
-                  <>
-                    {!!csv.outcome?.freshCount && (
-                      <Button type="button" variant="primary" disabled={busy}
-                        onClick={() => void handleSearch({ importNonDuplicates: true })}>
-                        Import {csv.outcome.freshCount} new {csv.outcome.freshCount === 1 ? 'record' : 'records'} and search
-                      </Button>
-                    )}
-                    <Button type="button" variant="secondary" disabled={busy}
-                      onClick={() => void handleSearch({ skipCsv: true })}>
-                      Search without importing
-                    </Button>
-                  </>
-                )}
-                {csv.upload && (
-                  <Button type="button" variant="secondary" disabled={busy} onClick={csv.clearFile}>
-                    Remove CSV
-                  </Button>
-                )}
-                <CsvTemplateButton path={path} />
-              </div>
-            </Blueprint>
-          )}
         </div>
       </main>
+
+      {canImportCsv && (
+        <dialog ref={csvDialog} className="dialog search-csv-dialog" aria-labelledby="search-csv-title"
+          onCancel={event => { if (busy) event.preventDefault(); }}>
+          <h2 id="search-csv-title" className="dialog-title">Import CSV</h2>
+          <div className="dialog-body">
+            <CsvImportFile csv={csv} label="CSV file" disabled={busy} />
+            <CsvTemplateButton path={path} />
+          </div>
+          <div className="dialog-actions">
+            {csv.upload && (
+              <Button type="button" variant="ghost" disabled={busy} onClick={csv.clearFile}>Remove CSV</Button>
+            )}
+            <Button type="button" disabled={busy} onClick={() => csvDialog.current?.close()}>Done</Button>
+            {awaiting ? (
+              <>
+                <Button type="button" disabled={busy} onClick={() => void handleSearch({ skipCsv: true })}>
+                  Search without importing
+                </Button>
+                {!!csv.outcome?.freshCount && (
+                  <Button type="button" variant="primary" disabled={busy}
+                    onClick={() => void handleSearch({ importNonDuplicates: true })}>
+                    Import {csv.outcome.freshCount} new {csv.outcome.freshCount === 1 ? 'record' : 'records'} and search
+                  </Button>
+                )}
+              </>
+            ) : csv.ready && (
+              <Button type="button" variant="primary" disabled={busy} onClick={() => void handleSearch()}>
+                {csv.importing ? 'Importing…' : navigating ? 'Searching…' : csv.outcome ? 'Search' : 'Import and search'}
+              </Button>
+            )}
+          </div>
+        </dialog>
+      )}
     </>
   );
 }

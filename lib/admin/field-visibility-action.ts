@@ -19,6 +19,7 @@ const fieldDividersSchema = z.array(z.object({
   id: z.string().trim().min(1).max(64),
   kind: z.enum(['page', 'group']),
   label: z.string().max(FIELD_DIVIDER_LABEL_MAX_LENGTH),
+  locked: z.boolean().optional(),
 }));
 
 export type VisibilitySubmission =

@@ -151,14 +151,14 @@ describe('parseVisibilitySubmission dividers', () => {
     const result = parseVisibilitySubmission(formData([
       ['database_key', 'sales'],
       ['visible_field_id', 'Zoning'],
-      ['field_dividers', JSON.stringify([{ id: 'site', kind: 'group', label: 'Site' }])],
+      ['field_dividers', JSON.stringify([{ id: 'site', kind: 'group', label: 'Site', locked: true }])],
       ['field_order_id', 'group:site'],
       ['field_order_id', 'Zoning'],
     ]), columns);
 
     assert.equal(result.ok, true);
     if (!result.ok) return;
-    assert.deepEqual(result.fieldDividers, [{ id: 'site', kind: 'group', label: 'Site' }]);
+    assert.deepEqual(result.fieldDividers, [{ id: 'site', kind: 'group', label: 'Site', locked: true }]);
     assert.deepEqual(result.fieldOrder.slice(0, 2), ['group:site', 'Zoning']);
   });
 

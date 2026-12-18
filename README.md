@@ -118,7 +118,8 @@ These terms have precise meanings here. Use them; do not invent synonyms.
 **Divider**
 : A labeled break in the arrangement that holds no data of its own. A **page**
   divider starts a new tab on the record screen; a **group** divider titles a
-  section within a page.
+  section within a page. Admins can lock a divider so reordering it moves its
+  fields together, including hidden fields. A locked page also moves its groups.
 
 **Merge template**
 : A Word `.docx` file an Admin has uploaded and named, used to turn selected
@@ -357,8 +358,8 @@ Seven capabilities. A change either extends one of these or is out of scope.
    records continuously across template changes.
 
 7. **Get records in.** Two paths, both Editor-level:
-   - **Bulk import** of a CSV attached to New Search. Editors and Admins can
-     attach or remove a file without resetting the search criteria. Search
+   - **Bulk import** of a CSV attached through the **Import CSV** dialog on New
+     Search. Editors and Admins can attach or remove a file without resetting the search criteria. Search
      saves the CSV first, then loads matches using the entered filters.
      The preview names skipped headers and supports the legacy height label
      (§6.1). Duplicate confirmation and import errors keep the search draft open.
@@ -551,8 +552,10 @@ server (because the client is not trusted). When those two disagree, the server
 is right and the divergence is a bug.
 
 Price Per SF, Price Per SF (Net), Building SF, Price Per Room, Price Per Unit,
-Number of Units, and Avg Unit SF offer Min and Max in search. Their CoStar
-values remain text in storage and CSV. Search compares parsed numeric values
+Number of Units, Avg Unit SF, Percent Office, and Clear Height offer Min and Max
+in search. Percent Office uses percentage points and Clear Height uses feet.
+Year Built on the search sheet starts with one text input and can switch to
+numeric Min and Max. These CoStar values remain text in storage and CSV. Search compares parsed numeric values
 and excludes values that cannot be parsed from range matches. Existing text
 filters in URLs still use their original operator.
 

@@ -194,7 +194,7 @@ Old links must load without error or a redirect solely for hidden criteria;
 ignored criteria must not affect SQL, active-filter counts, or selection state.
 Do not filter the result columns or record arrangement to hide search controls.
 
-The seven CoStar text fields in `numeric-search-fields.ts` use numeric projections for Min/Max queries. Stored values and CSV headers keep their provider types. Explicit text filters from older links continue to query the stored text.
+The CoStar text fields in `numeric-search-fields.ts` use numeric projections for Min/Max queries. Stored values and CSV headers keep their provider types. Explicit text filters from older links continue to query the stored text. The search sheet defaults Year Built to text and uses the URL filter kind to restore an applied range.
 
 Results keyword search uses the URL's `q` parameter and the shared results query, including counts and record navigation. The `results_keywords` projection searches enabled display fields without indexing hidden fields or system values.
 

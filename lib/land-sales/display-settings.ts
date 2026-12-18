@@ -47,13 +47,14 @@ function readFieldDividers(value: unknown): FieldDivider[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap(entry => {
     if (!entry || typeof entry !== 'object') return [];
-    const { id, kind, label } = entry as { id?: unknown; kind?: unknown; label?: unknown };
+    const { id, kind, label, locked } = entry as { id?: unknown; kind?: unknown; label?: unknown; locked?: unknown };
     if (typeof id !== 'string' || !id) return [];
     if (!DIVIDER_KINDS.includes(kind as FieldDividerKind)) return [];
     return [{
       id,
       kind: kind as FieldDividerKind,
       label: typeof label === 'string' ? label : '',
+      ...(locked === true ? { locked: true } : {}),
     }];
   });
 }

@@ -349,7 +349,9 @@ export function draftsFromSearchFilters(
 ): DraftFieldFilter[] {
   const byColumn = new Map<string, DraftFieldFilter>();
   for (const column of columns) {
-    byColumn.set(column, emptyDraftFilter(column));
+    byColumn.set(column, column === 'Year Built'
+      ? { column, kind: 'text', contains: '' }
+      : emptyDraftFilter(column));
   }
 
   for (const draft of appliedToDraft(filters.fieldFilters ?? [])) {

@@ -46,7 +46,7 @@ export type FieldOrder = readonly string[];
  * `FieldOrder` as a `<kind>:<id>` token and titles what follows it — a `page`
  * starts a new tab on the record screens, a `group` a section within one. */
 export type FieldDividerKind = 'page' | 'group';
-export type FieldDivider = { id: string; kind: FieldDividerKind; label: string };
+export type FieldDivider = { id: string; kind: FieldDividerKind; label: string; locked?: boolean };
 
 export const FIELD_DIVIDER_PREFIXES: Record<FieldDividerKind, string> = {
   page: 'page:',
@@ -71,6 +71,47 @@ export function isFieldDividerOrderId(id: string): boolean {
 export type FieldDisplayRow =
   | { kind: 'divider'; id: string; divider: FieldDivider }
   | { kind: 'column'; id: string; column: ResultColumn };
+
+/** A page owns everything through the next page. A group stops at either
+ * divider. Locked ancestors take precedence over any nested group lock. */
+export function fieldReorderBlocks(rows: FieldDisplayRow[], peerKind?: FieldDividerKind): string[][] {
+  const blocks: string[][] = [];
+  let section: FieldDividerKind | undefined;
+  for (const row of rows) {
+    if (row.kind === 'divider' && (row.divider.kind === 'page' || section !== 'page')) {
+      section = undefined;
+      if (row.divider.locked || row.divider.kind === peerKind) section = row.divider.kind;
+      blocks.push([row.id]);
+    } else if (section) {
+      blocks.at(-1)?.push(row.id);
+    } else {
+      blocks.push([row.id]);
+    }
+  }
+  return blocks;
+}
+
+/** Moving a locked divider crosses whole peer sections, even if the peer's
+ * own handle is unlocked. Use the full order so hidden rows move with it. */
+export function planFieldMove(
+  rows: FieldDisplayRow[],
+  sourceId: string,
+  destination: string | -1 | 1,
+): { order: string[]; target: string[]; edge: 'top' | 'bottom' } | null {
+  const source = rows.find(row => row.id === sourceId);
+  if (!source) return null;
+  const blocks = fieldReorderBlocks(rows, source.kind === 'divider' && source.divider.locked ? source.divider.kind : undefined);
+  const from = blocks.findIndex(block => block[0] === sourceId);
+  if (from < 0) return null;
+  const to = typeof destination === 'number'
+    ? from + destination
+    : blocks.findIndex(block => block.includes(destination));
+  const target = blocks[to];
+  if (!target || from === to) return null;
+  const [moving] = blocks.splice(from, 1);
+  blocks.splice(to, 0, moving);
+  return { order: blocks.flat(), target, edge: to < from ? 'top' : 'bottom' };
+}
 
 function lookupColumn(columnsById: Map<string, ResultColumn>, rawId: string): ResultColumn | undefined {
   const id = canonicalFieldId(rawId);

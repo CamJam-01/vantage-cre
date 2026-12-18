@@ -46,6 +46,22 @@ describe('searchSheetColumns', () => {
 });
 
 describe('draftsFromSearchFilters', () => {
+  it('defaults Year Built to text and restores applied improvement ranges', () => {
+    const columns = ['Year Built', 'Percent Office', 'Clear Height'];
+    const empty = filtersFromSearchSheet([]);
+    assert.deepEqual(draftsFromSearchFilters(empty, columns), [
+      { column: 'Year Built', kind: 'text', contains: '' },
+      { column: 'Percent Office', kind: 'number', min: '', max: '' },
+      { column: 'Clear Height', kind: 'number', min: '', max: '' },
+    ]);
+    const active = filtersFromSearchSheet([
+      { column: 'Year Built', kind: 'number', min: 1980, max: 2000 },
+      { column: 'Percent Office', kind: 'number', max: 12.5 },
+      { column: 'Clear Height', kind: 'number', min: 18.5 },
+    ]);
+    assert.deepEqual(compactDraftFilters(draftsFromSearchFilters(active, columns)), active.fieldFilters);
+  });
+
   it('starts blank when there are no filters', () => {
     const drafts = draftsFromSearchFilters(emptyFilters, searchSheetColumns(pages));
     assert.equal(drafts.every(d => {
