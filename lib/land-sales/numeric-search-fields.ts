@@ -8,4 +8,7 @@ export const NUMERIC_TEXT_SEARCH_FIELDS = new Map([
   ['Price Per Unit', 'search_price_per_unit'],
   ['Number of Units', 'search_number_of_units'],
   ['Avg Unit SF', 'search_avg_unit_sf'],
+  ['Year Built', 'search_year_built'],
+  ['Percent Office', 'search_percent_office'],
+  ['Clear Height', 'search_clear_height'],
 ]);

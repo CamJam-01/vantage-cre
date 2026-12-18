@@ -7,11 +7,46 @@ import {
   fieldVisibilityId,
   filterVisibleColumns,
   orderColumns,
+  planFieldMove,
   validateFieldOrder,
   validateVisibleFieldIds,
   visibleField,
 } from './field-visibility.ts';
 import { resultColumns } from './result-columns.ts';
+
+describe('moving locked dividers', () => {
+  const columns = ['Property City', 'Property State', 'Land Area AC', 'Sale Date']
+    .map(key => ({ key, label: key }));
+  const order = ['page:property', 'group:location', 'Property City', 'Property State',
+    'group:site', 'Land Area AC', 'page:sale', 'Sale Date'];
+  const dividers = [
+    { id: 'property', kind: 'page' as const, label: 'Property' },
+    { id: 'location', kind: 'group' as const, label: 'Location', locked: true },
+    { id: 'site', kind: 'group' as const, label: 'Site' },
+    { id: 'sale', kind: 'page' as const, label: 'Sale' },
+  ];
+
+  it('moves the entire group past its unlocked peer, including rows hidden by the view filter', () => {
+    const rows = fieldDisplayRows(columns, order, dividers);
+    const expected = ['page:property', 'group:site', 'Land Area AC', 'group:location',
+      'Property City', 'Property State', 'page:sale', 'Sale Date'];
+    assert.deepEqual(planFieldMove(rows, 'group:location', 1)?.order, expected);
+    assert.deepEqual(planFieldMove(rows, 'group:location', 'Land Area AC')?.order, expected);
+    assert.equal(planFieldMove(rows, 'Property City', 1), null);
+    assert.deepEqual(planFieldMove(fieldDisplayRows(columns, expected, dividers), 'group:location', -1)?.order, order);
+  });
+
+  it('moves a locked page with nested groups and unlocks their handles when the page unlocks', () => {
+    const rows = fieldDisplayRows(columns, order, [{ ...dividers[0], locked: true }, ...dividers.slice(1)]);
+    assert.deepEqual(planFieldMove(rows, 'page:property', 1)?.order, [
+      'page:sale', 'Sale Date', ...order.slice(0, -2),
+    ]);
+    assert.equal(planFieldMove(rows, 'group:location', 1), null);
+    const unlocked = fieldDisplayRows(columns, order, dividers);
+    assert.ok(planFieldMove(unlocked, 'group:location', 1));
+    assert.ok(planFieldMove(unlocked, 'Land Area AC', 1));
+  });
+});
 
 describe('field visibility identifiers', () => {
   it('uses the catalog header as the identifier', () => {

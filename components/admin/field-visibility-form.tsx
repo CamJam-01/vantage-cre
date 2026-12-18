@@ -2,7 +2,7 @@
 
 import { useActionState, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { GripVertical, Plus, X } from 'lucide-react';
+import { GripVertical, Lock, LockOpen, Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import type { ResultColumn } from '@/lib/land-sales/result-columns';
@@ -11,7 +11,9 @@ import {
   FIELD_DIVIDER_LABEL_MAX_LENGTH,
   fieldDisplayRows,
   fieldDividerOrderId,
+  fieldReorderBlocks,
   fieldVisibilityId,
+  planFieldMove,
   type DatabaseKey,
   type FieldDivider,
   type FieldDividerKind,
@@ -54,18 +56,6 @@ const DIVIDER_BUTTON_LABELS: Record<FieldDividerKind, string> = {
   page: 'New Page',
   group: 'New Group',
 };
-
-/** Moves `sourceId` into the slot `targetId` occupies, sliding the fields in
- * between the other way. */
-function reorderIds(ids: string[], sourceId: string, targetId: string): string[] {
-  const from = ids.indexOf(sourceId);
-  const to = ids.indexOf(targetId);
-  if (from < 0 || to < 0 || from === to) return ids;
-  const next = [...ids];
-  next.splice(from, 1);
-  next.splice(to, 0, sourceId);
-  return next;
-}
 
 export function FieldVisibilityForm({
   databaseKey,
@@ -122,14 +112,15 @@ export function FieldVisibilityForm({
 
   const filteredRows = rows.filter(matchesVisibilityFilter);
   const shownIds = new Set(filteredRows.map(row => row.id));
+  const movableIds = new Set(fieldReorderBlocks(rows).map(block => block[0]));
+  const drop = draggingId && dropTargetId ? planFieldMove(rows, draggingId, dropTargetId) : null;
+  const dropLine = drop?.edge === 'top'
+    ? drop.target.find(id => shownIds.has(id))
+    : drop?.target.findLast(id => shownIds.has(id));
 
-  function moveTo(sourceId: string, targetId: string) {
-    setOrderOverride(reorderIds(rowIds, sourceId, targetId));
-  }
-
-  function moveBy(sourceId: string, offset: number) {
-    const target = rowIds[rowIds.indexOf(sourceId) + offset];
-    if (target) moveTo(sourceId, target);
+  function move(sourceId: string, destination: string | -1 | 1) {
+    const plan = planFieldMove(rows, sourceId, destination);
+    if (plan) setOrderOverride(plan.order);
   }
 
   /** A new divider takes the slot directly above the row its button belongs to,
@@ -154,6 +145,12 @@ export function FieldVisibilityForm({
     ));
   }
 
+  function toggleDividerLock(target: FieldDivider) {
+    setDividersOverride(dividers.map(
+      divider => (divider.id === target.id ? { ...divider, locked: !target.locked } : divider),
+    ));
+  }
+
   function removeDivider(divider: FieldDivider) {
     const orderId = fieldDividerOrderId(divider);
     setDividersOverride(dividers.filter(entry => entry.id !== divider.id));
@@ -167,10 +164,11 @@ export function FieldVisibilityForm({
   });
   const orderDirty = rowIds.length !== savedIds.length
     || rowIds.some((id, index) => id !== savedIds[index]);
-  const savedDividerLabels = new Map(saved.dividers.map(divider => [divider.id, divider.label]));
-  const dividersDirty = dividers.some(
-    divider => savedDividerLabels.get(divider.id) !== divider.label,
-  );
+  const savedDividers = new Map(saved.dividers.map(divider => [divider.id, divider]));
+  const dividersDirty = dividers.some(divider => {
+    const previous = savedDividers.get(divider.id);
+    return previous?.label !== divider.label || Boolean(previous?.locked) !== Boolean(divider.locked);
+  });
   const placementDirty = recordImagePlacement !== saved.placement;
   const dirty = visibilityDirty || orderDirty || dividersDirty || placementDirty;
   const disabled = Boolean(disabledReason) || pending;
@@ -249,10 +247,8 @@ export function FieldVisibilityForm({
       </div>
 
       <p style={{ fontSize: 13, color: 'var(--color-neutral-700)', margin: '0 0 var(--space-3)' }}>
-        Drag a field by its handle to change the order, or focus a handle and press the up and down
-        arrow keys. A page starts a new tab on the record screens and a field group titles a section
-        within one; without any pages, every field sits on a single untabbed screen. Results, record
-        details, editing, and manual entry all follow this arrangement.
+        Drag a handle or use its Up and Down arrow keys to reorder. Lock a page or group to move its
+        fields together. Pages create record tabs, and groups title sections within a tab.
       </p>
 
       <div style={{
@@ -296,10 +292,8 @@ export function FieldVisibilityForm({
             {filteredRows.map((row, index) => {
               const id = row.id;
               const dragging = draggingId === id;
-              const draggingIndex = draggingId ? rowIds.indexOf(draggingId) : -1;
-              const dropEdge = dropTargetId === id && draggingId !== id
-                ? (draggingIndex > index ? 'top' : 'bottom')
-                : null;
+              const dropEdge = dropLine === id ? drop?.edge : undefined;
+              const canMove = !disabled && movableIds.has(id);
               const isDivider = row.kind === 'divider';
               const label = isDivider ? row.divider.label : row.column.label;
               const visible = isDivider || isVisible(row.column);
@@ -307,8 +301,12 @@ export function FieldVisibilityForm({
               return (
                 <tr
                   key={id}
-                  draggable={!disabled}
+                  draggable={canMove}
                   onDragStart={event => {
+                    if (!canMove) {
+                      event.preventDefault();
+                      return;
+                    }
                     setDraggingId(id);
                     event.dataTransfer.effectAllowed = 'move';
                     event.dataTransfer.setData('text/plain', id);
@@ -322,7 +320,7 @@ export function FieldVisibilityForm({
                   onDrop={event => {
                     event.preventDefault();
                     const sourceId = draggingId ?? event.dataTransfer.getData('text/plain');
-                    if (sourceId) moveTo(sourceId, id);
+                    if (sourceId) move(sourceId, id);
                     setDraggingId(null);
                     setDropTargetId(null);
                   }}
@@ -357,7 +355,8 @@ export function FieldVisibilityForm({
                       }}
                       type="button"
                       aria-label={`Reorder ${label}, position ${index + 1} of ${filteredRows.length}`}
-                      disabled={disabled}
+                      disabled={!canMove}
+                      title={movableIds.has(id) ? undefined : 'Unlock the containing page or group to move this row'}
                       onKeyDown={event => {
                         const offset = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
                         if (!offset) return;
@@ -365,7 +364,7 @@ export function FieldVisibilityForm({
                         // Reordering moves the row's DOM node, which drops
                         // focus; commit synchronously so the handle can be
                         // handed focus back and arrow keys keep working.
-                        flushSync(() => moveBy(id, offset));
+                        flushSync(() => move(id, offset));
                         handleRefs.current.get(id)?.focus();
                       }}
                       style={{
@@ -377,7 +376,7 @@ export function FieldVisibilityForm({
                         border: 0,
                         background: 'none',
                         color: 'inherit',
-                        cursor: disabled ? 'not-allowed' : 'grab',
+                        cursor: canMove ? 'grab' : 'not-allowed',
                       }}
                     >
                       <GripVertical size={15} strokeWidth={1.5} aria-hidden />
@@ -409,6 +408,17 @@ export function FieldVisibilityForm({
                           onChange={event => renameDivider(row.divider.id, event.currentTarget.value)}
                           style={{ flex: 1, minWidth: 0, fontWeight: 600 }}
                         />
+                        <button
+                          type="button"
+                          disabled={disabled}
+                          aria-label={`Lock ${row.divider.kind} ${label}`}
+                          aria-pressed={Boolean(row.divider.locked)}
+                          onClick={() => toggleDividerLock(row.divider)}
+                          style={rowActionStyle}
+                        >
+                          {row.divider.locked ? <Lock size={12} strokeWidth={1.5} aria-hidden /> : <LockOpen size={12} strokeWidth={1.5} aria-hidden />}
+                          {row.divider.locked ? 'Unlock' : 'Lock'}
+                        </button>
                         <button
                           type="button"
                           disabled={disabled}
